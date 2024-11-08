@@ -1,0 +1,69 @@
+name: Auto_review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+jobs:
+  bandit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+      - name: Run bandit
+        uses: tj-actions/bandit@v5.1
+        with:
+          targets: "." 
+          options: "-r"
+          
+  lint:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: 3.x
+      - name: Install Ruff & requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install ruff
+
+      - name: Lint with Ruff
+        id: lint
+        run: |
+          export ruff_output=`ruff check --output-format=grouped . --exit-zero`
+          echo "RUFF: ${ruff_output}" >> ruff_result.txt
+
+          if [ -n "${ruff_output}" ]; then
+            echo "Ruff found issues"
+            MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' ruff_result.txt)
+            echo "MESSAGE=${MESSAGE}" | tr -d '\n' >> $GITHUB_ENV
+          else
+            echo "MESSAGE=No issues found by Ruff">> $GITHUB_ENV
+          fi
+
+#      - name: tst
+#        run: |
+#          echo -e "RESLT: ${{ env.MESSAGE }} ${{ env.ruff_output }}"
+#          ls -l $GITHUB_ENV
+#          ls -l .
+#          echo "🔥Результат проверки:<br> $(cat ruff_result.txt) 🔥"
+#          echo ${{ github.event.issue.comments_url }}
+
+      - name: Create comment with results
+        uses: actions/github-script@v6
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number, 
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '👨‍🔬 Результат:<br>${{env.MESSAGE}}<br><br>---<br>@${{ github.event.pull_request.user.login }}'
+            })
+#      - uses: actions/upload-artifact@v4
+#        with:
+#          name: test
+#          path: /ruff_result.txt
