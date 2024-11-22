@@ -63,6 +63,7 @@ class EUHandler:
             # Получаем страницу со списком заявок
             response = self.session.get('https://eu.bmstu.ru/skud/requests/user/ok')
             if response.ok:
+                logging.basicConfig(level=logging.INFO, filename="resp.log", filemode="w")
                 soup = BeautifulSoup(response.text, 'html.parser')
                 requests_table = soup.find('table', class_='table table-striped')
                 rows = requests_table.find_all('tr')
@@ -122,6 +123,7 @@ class EUHandler:
                                     last_name = visitor_columns[1].text.strip()
                                     first_name = visitor_columns[2].text.strip()
                                     patronymic = visitor_columns[3].text.strip()
+
                                     # Выводим информацию о каждом посетителе
                                     logging.info(
                                         f"Телефон: {phone}, Фамилия: {last_name}, Имя: {first_name}, Отчество: {patronymic}")
