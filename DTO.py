@@ -22,12 +22,9 @@ class RequestDTO:
 @dataclass
 class ResultDTO:
     """Класс для представления результата обработки заявки."""
-    number: Optional[str] = "№"  # Номер заявки
-    status: Optional[str] = "Статус заявки"  # Статус заявки
-    phone: Optional[str] = "Телефон"  # Телефон
-    surname: Optional[str] = "Фамилия"  # Фамилия
-    name: Optional[str] = "Имя"  # Имя
-    patronymic: Optional[str] = "Отчество"  # Отчество
-    email: Optional[str] = "Email"  # Email
-    organisation: Optional[str] = "Организация"  # Организация
-    parsec_number: Optional[str] = "Номер в parsec"  # Номер в системе parsec
+    number: str  # Номер заявки
+    status: str  # Статус заявки
+    visit_date: str  # Телефон
+    creation_date: str  # Фамилия
+    facility: str  # Имя
+    persons: List[PersonDTO]  # Список людей, связанных с заявкой
