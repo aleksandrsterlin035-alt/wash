@@ -14,17 +14,26 @@ class PersonDTO:
 @dataclass
 class RequestDTO:
     """Класс для представления информации о заявке."""
-    date: datetime.datetime  # Дата заявки
-    places: List[str]  # Места (например, ГУК, УЛК и т.д.)
-    persons: List[PersonDTO]  # Список лиц, связанных с заявкой
-    owner: PersonDTO  # Владелец заявки
+    number: str | None = None
+    status: str | None = None
+    visit_date: str | None = None
+    people_num: str | None = None
+    people: str | None = None
+    unit: str | None = None
+    purpose: str | None = None
+    creation_date: str | None = None
 
 @dataclass
 class ResultDTO:
     """Класс для представления результата обработки заявки."""
-    number: str  # Номер заявки
-    status: str  # Статус заявки
-    visit_date: str  # Телефон
-    creation_date: str  # Фамилия
-    facility: str  # Имя
-    persons: List[PersonDTO]  # Список людей, связанных с заявкой
+    number: str | None = None
+    status: str | None = None
+    visit_date: str | None = None
+    creation_date: str | None = None
+    facility: str | None = None
+    persons: List[PersonDTO] | None = None
+    creator: str | None = None
+    purpose: str | None = None
+    sent_for_approval: str | None = None
+    processed_by: str | None = None
+    note: str | None = None

@@ -5,15 +5,14 @@ from fake_useragent import UserAgent
 import logging
 from DTO import PersonDTO, RequestDTO, ResultDTO  # Импортируем DTO
 from typing import List, Optional
-from adaptix import Retort
+from adaptix import Retort, name_mapping
 
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
 
-KEYS = ('№', 'Статус заявки', 'День посещения', 'Дата создания',
-        'Корпуса', 'Посетители')
-RETORT = Retort()
+KEYS = ('№', 'Статус', 'День посещения', 'Количество посетителей',
+        'Посетители', 'Подразделение', 'Цель визита', 'Дата создания')
 
 def loader(result: dict) -> ResultDTO:
     """Загружает данные из словаря и создает объект ResultDTO.
@@ -25,9 +24,18 @@ def loader(result: dict) -> ResultDTO:
         ResultDTO: Объект ResultDTO с данными из словаря.
     """
     vals = []
-    for key in KEYS:
-        vals.append(result.get(key, None))
-    return ResultDTO(*vals)
+    retort = Retort()
+    request_dict: dict[str, str] = {"number": result["№"],
+                                    "status": result["Статус"],
+                                    "visit_date": result["День посещения"],
+                                    "people_num": result["Количество посетителей"],
+                                    "people": result["Посетители"],
+                                    "unit": result["Подразделение"],
+                                    "purpose": result["День посещения"],
+                                    "creation_date": result["Дата создания"]
+                                    }
+    dto1 = retort.load(request_dict, RequestDTO)
+    return dto1
 
 class EUHandler:
     """Класс для работы с системой EU (например, для авторизации и поиска заявок)."""
@@ -88,31 +96,29 @@ class EUHandler:
         return success  # Возвращаем результат
 
     def get_requests_list(self) -> List[ResultDTO]:
-        """Получает список заявок и возвращает их в виде списка ResultDTO.
-
-        Returns:
-            List[ResultDTO]: Список объектов ResultDTO с данными о заявках.
-        """
+        """Получает список заявок и возвращает их в виде списка ResultDTO."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return []
 
-        requests_list = []
+        requests_list: List[ResultDTO] = []  # Указываем, что это список объектов ResultDTO
 
         try:
             response = self.session.get('https://eu.bmstu.ru/skud/requests/user/ok')
             if response.ok:
                 soup = BeautifulSoup(response.text, 'html.parser')
+                # Ищем таблицу с заявками, которая имеет класс 'table table-striped'
                 requests_table = soup.find('table', class_='table table-striped')
 
                 if requests_table:
+                    # Получаем все строки таблицы
                     rows = requests_table.find_all('tr')
                     for row in rows[1:]:  # Пропускаем заголовок
-                        columns = row.find_all('td')
+                        columns = row.find_all('td')  # Получаем все ячейки в строке
                         if len(columns) > 0:
-                            request_data = {}
-                            for i, key in enumerate(KEYS):
-                                request_data[key] = columns[i].text.strip() if i < len(columns) else None
+                            request_data = {key: columns[i].text.strip() if i < len(columns) else None for i, key in
+                                            enumerate(KEYS)}
+                            logging.info(request_data)
                             # Создаем ResultDTO и добавляем его в список
                             requests_list.append(loader(request_data))
 
@@ -184,15 +190,17 @@ class EUHandler:
                                 if link:
                                     onclick_value = link['onclick']
                                     request_link = onclick_value.split("'")[1]  # Получаем UUID из строки
-                                break  # Выходим из цикла, если заявка найдена
+                                else:
+                                    logging.warning('Ссылка на заявку не найдена.')  # Логируем предупреждение
+                                    return None  # Возвращаем None, если ссылка не найдена
 
                     if request_link:
                         request_details_url = f'https://eu.bmstu.ru{request_link}'
                         details_response = self.session.get(request_details_url)
                         if details_response.ok:
                             details_soup = BeautifulSoup(details_response.text, 'html.parser')
-                            details_table = details_soup.find('table', class_='table table-striped')
-                            details_rows = details_table.find_all('tr')
+                            details_table = details_soup.find('table', class_='table table-striped') #таблица с деталями заявки
+                            details_rows = details_table.find_all('tr') #детали заявки в таблице
 
                             request_data = {}
                             for detail_row in details_rows:
@@ -219,7 +227,12 @@ class EUHandler:
                                 visit_date=request_data.get("День посещения", ""),
                                 facility=request_data.get("Корпуса", ""),
                                 creation_date=request_data.get("Дата создания", ""),
-                                persons=persons  # Добавляем список людей
+                                creator=request_data.get("Пользователь", ""),
+                                persons=persons,  # Добавляем список людей
+                                purpose = request_data.get("Цель визита", ""),
+                                sent_for_approval = request_data.get("Время отправки на согласование", ""),
+                                processed_by = request_data.get("Заявку обработал", ""),
+                                note = request_data.get("Примечание", "")
                             )
 
         except requests.RequestException as e:
@@ -239,7 +252,8 @@ if __name__ == '__main__':
 
         # Выводим информацию о каждой заявке
         for request in requests_list:
-            logging.info(f"Заявка: Номер: {request.number}, Статус: {request.status}")
+            logging.info(f"Заявка: Номер: {request.number}, День посещения: {request.visit_date}, Количество посетителей: {request.people_num},\
+            Посетители: {request.people}, Подразделение: {request.unit}, Цель визита: {request.purpose}, Дата создания заявки: {request.creation_date}")
 
         # Запрашиваем номер заявки для поиска
         request_number = input("Введите номер заявки для поиска: ")
@@ -252,6 +266,11 @@ if __name__ == '__main__':
             logging.info(f"Дата создания заявки: {request_dto.creation_date}")
             logging.info(f"День посещения: {request_dto.visit_date}")
             logging.info(f"Корпуса: {request_dto.facility}")
+            logging.info(f"Создатель заявки: {request_dto.creator}")
+            logging.info(f"Цель визита: {request_dto.purpose}")
+            logging.info(f"Время отправки на согласование: {request_dto.sent_for_approval}")
+            logging.info(f"Заявку обработал: {request_dto.processed_by}")
+            logging.info(f"Примечание: {request_dto.note}")
 
             # Выводим информацию о посетителях
             if request_dto.persons:
