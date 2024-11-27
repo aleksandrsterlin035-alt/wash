@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import List
 
+
 @dataclass
 class PersonDTO:
     """Класс для представления информации о человеке."""
@@ -10,8 +11,9 @@ class PersonDTO:
     last_name: str  # Фамилия
     phone: str  # Телефон
 
+
 @dataclass
-class RequestDTO:
+class ApplicationFromTableDTO:
     """Класс для представления информации о заявке из общей таблицы заявок."""
     number: str
     status: str
@@ -22,8 +24,9 @@ class RequestDTO:
     purpose: str
     creation_date: str
 
+
 @dataclass
-class ResultDTO:
+class ApplicationInfoDTO:
     """Класс для представления подробной информации об отдельной заявке."""
     number: str
     status: str
