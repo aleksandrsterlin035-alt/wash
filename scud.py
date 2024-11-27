@@ -5,14 +5,14 @@ from fake_useragent import UserAgent
 import logging
 from DTO import PersonDTO, RequestDTO, ResultDTO  # Импортируем DTO
 from typing import List, Optional
-from adaptix import Retort, name_mapping
+from adaptix import Retort
 
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
 
-KEYS = ('№', 'Статус', 'День посещения', 'Количество посетителей',
-        'Посетители', 'Подразделение', 'Цель визита', 'Дата создания')
+KEYS = ('number', 'status', 'visit_date', 'people_num',
+        'people', 'unit', 'purpose', 'creation_date') # Cписок ключей для парсинга списка заявок
 
 def loader(result: dict) -> ResultDTO:
     """Загружает данные из словаря и создает объект ResultDTO.
@@ -23,18 +23,8 @@ def loader(result: dict) -> ResultDTO:
     Returns:
         ResultDTO: Объект ResultDTO с данными из словаря.
     """
-    vals = []
     retort = Retort()
-    request_dict: dict[str, str] = {"number": result["№"],
-                                    "status": result["Статус"],
-                                    "visit_date": result["День посещения"],
-                                    "people_num": result["Количество посетителей"],
-                                    "people": result["Посетители"],
-                                    "unit": result["Подразделение"],
-                                    "purpose": result["День посещения"],
-                                    "creation_date": result["Дата создания"]
-                                    }
-    dto1 = retort.load(request_dict, RequestDTO)
+    dto1 = retort.load(result, RequestDTO)
     return dto1
 
 class EUHandler:
@@ -169,7 +159,7 @@ class EUHandler:
             logging.warning("Пользователь не авторизован.")
             return None
 
-        request_dto = None
+        result_dto = None
 
         try:
             response = self.session.get('https://eu.bmstu.ru/skud/requests/user/ok')
@@ -199,15 +189,15 @@ class EUHandler:
                         details_response = self.session.get(request_details_url)
                         if details_response.ok:
                             details_soup = BeautifulSoup(details_response.text, 'html.parser')
-                            details_table = details_soup.find('table', class_='table table-striped') #таблица с деталями заявки
-                            details_rows = details_table.find_all('tr') #детали заявки в таблице
+                            details_table = details_soup.find('table', class_='table table-striped') # Таблица с деталями заявки
+                            details_rows = details_table.find_all('tr') # Детали заявки в таблице
 
                             request_data = {}
                             for detail_row in details_rows:
                                 detail_columns = detail_row.find_all('td')
-                                if len(detail_columns) == 2:  # Убедимся, что есть пара ключ-значение
-                                    key = detail_columns[0].text.strip()
-                                    value = detail_columns[1].text.strip()
+                                if len(detail_columns) == 2:  # Убедимся, что есть пара ключ-значение (Пример: {"status": "ok"})
+                                    key = detail_columns[0].text.strip() # Статус заявки
+                                    value = detail_columns[1].text.strip() # Одобрено
                                     request_data[key] = value
 
                             # Извлекаем данные о лицах
@@ -221,14 +211,14 @@ class EUHandler:
                                         persons.append(person_dto)
 
                             # Создаем ResultDTO с использованием загруженных данных
-                            request_dto = ResultDTO(
-                                number=request_data.get("№", ""),
-                                status=request_data.get("Статус заявки", ""),
-                                visit_date=request_data.get("День посещения", ""),
-                                facility=request_data.get("Корпуса", ""),
-                                creation_date=request_data.get("Дата создания", ""),
-                                creator=request_data.get("Пользователь", ""),
-                                persons=persons,  # Добавляем список людей
+                            result_dto = ResultDTO(
+                                number = request_data.get("№", ""),
+                                status = request_data.get("Статус заявки", ""),
+                                visit_date = request_data.get("День посещения", ""),
+                                facility = request_data.get("Корпуса", ""),
+                                creation_date = request_data.get("Дата создания", ""),
+                                creator = request_data.get("Пользователь", ""),
+                                persons = persons,  # Добавляем список людей
                                 purpose = request_data.get("Цель визита", ""),
                                 sent_for_approval = request_data.get("Время отправки на согласование", ""),
                                 processed_by = request_data.get("Заявку обработал", ""),
@@ -238,7 +228,7 @@ class EUHandler:
         except requests.RequestException as e:
             logging.warning('Ошибка запроса: %s', e)
 
-        return request_dto  # Возвращаем найденную заявку или None
+        return result_dto  # Возвращаем найденную заявку или None
 
 if __name__ == '__main__':
     eu_handler = EUHandler()  # Создаем экземпляр класса EUHandler
@@ -257,25 +247,26 @@ if __name__ == '__main__':
 
         # Запрашиваем номер заявки для поиска
         request_number = input("Введите номер заявки для поиска: ")
-        request_dto = eu_handler.find_request_by_number(request_number)
+        result_dto = eu_handler.find_request_by_number(request_number)
 
-        if request_dto:
+        if result_dto:
+            # Выводим подробную информацию о заявке
             logging.info("Заявка успешно найдена:")
-            logging.info(f"Номер: {request_dto.number}")
-            logging.info(f"Статус: {request_dto.status}")
-            logging.info(f"Дата создания заявки: {request_dto.creation_date}")
-            logging.info(f"День посещения: {request_dto.visit_date}")
-            logging.info(f"Корпуса: {request_dto.facility}")
-            logging.info(f"Создатель заявки: {request_dto.creator}")
-            logging.info(f"Цель визита: {request_dto.purpose}")
-            logging.info(f"Время отправки на согласование: {request_dto.sent_for_approval}")
-            logging.info(f"Заявку обработал: {request_dto.processed_by}")
-            logging.info(f"Примечание: {request_dto.note}")
+            logging.info(f"Номер: {result_dto.number}")
+            logging.info(f"Статус: {result_dto.status}")
+            logging.info(f"Дата создания заявки: {result_dto.creation_date}")
+            logging.info(f"День посещения: {result_dto.visit_date}")
+            logging.info(f"Корпуса: {result_dto.facility}")
+            logging.info(f"Создатель заявки: {result_dto.creator}")
+            logging.info(f"Цель визита: {result_dto.purpose}")
+            logging.info(f"Время отправки на согласование: {result_dto.sent_for_approval}")
+            logging.info(f"Заявку обработал: {result_dto.processed_by}")
+            logging.info(f"Примечание: {result_dto.note}")
 
             # Выводим информацию о посетителях
-            if request_dto.persons:
+            if result_dto.persons:
                 logging.info("Посетители:")
-                for person in request_dto.persons:
+                for person in result_dto.persons:
                     logging.info(f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
         else:
             logging.warning("Заявка не найдена.")

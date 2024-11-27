@@ -1,7 +1,6 @@
 # dto.py
 from dataclasses import dataclass
-import datetime
-from typing import List, Optional
+from typing import List
 
 @dataclass
 class PersonDTO:
@@ -13,27 +12,27 @@ class PersonDTO:
 
 @dataclass
 class RequestDTO:
-    """Класс для представления информации о заявке."""
-    number: str | None = None
-    status: str | None = None
-    visit_date: str | None = None
-    people_num: str | None = None
-    people: str | None = None
-    unit: str | None = None
-    purpose: str | None = None
-    creation_date: str | None = None
+    """Класс для представления информации о заявке из общей таблицы заявок."""
+    number: str
+    status: str
+    visit_date: str
+    people_num: str
+    people: str
+    unit: str
+    purpose: str
+    creation_date: str
 
 @dataclass
 class ResultDTO:
-    """Класс для представления результата обработки заявки."""
-    number: str | None = None
-    status: str | None = None
-    visit_date: str | None = None
-    creation_date: str | None = None
-    facility: str | None = None
-    persons: List[PersonDTO] | None = None
-    creator: str | None = None
-    purpose: str | None = None
-    sent_for_approval: str | None = None
-    processed_by: str | None = None
-    note: str | None = None
+    """Класс для представления подробной информации об отдельной заявке."""
+    number: str
+    status: str
+    visit_date: str
+    creation_date: str
+    facility: str
+    persons: List[PersonDTO]
+    creator: str
+    purpose: str
+    sent_for_approval: str
+    processed_by: str
+    note: str
