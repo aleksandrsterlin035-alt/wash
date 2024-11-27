@@ -23,7 +23,6 @@ def loader(result: dict) -> ResultDTO:
     Returns:
         ResultDTO: Объект ResultDTO с данными из словаря.
     """
-    vals = []
     retort = Retort()
     request_dict: dict[str, str] = {"number": result["№"],
                                     "status": result["Статус"],
