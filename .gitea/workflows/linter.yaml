@@ -34,7 +34,7 @@ jobs:
       - name: Lint with Ruff
         id: lint
         run: |
-          export ruff_output=`ruff check --output-format=grouped . --exit-zero`
+          export ruff_output=`ruff check --select ALL --ignore RUF --ignore G --ignore Q --output-format=grouped . --exit-zero`
           echo "RUFF: ${ruff_output}" >> ruff_result.txt
 
           if [ -n "${ruff_output}" ]; then
