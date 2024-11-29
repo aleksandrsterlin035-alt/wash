@@ -4,6 +4,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 
+# variables:
+#   PYTHON_VERSION: 3.12
+
 jobs:
   bandit:
     runs-on: ubuntu-latest
@@ -25,7 +28,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v2
         with:
-          python-version: 3.x
+          python-version: 3.12
       - name: Install Ruff & requirements.txt
         run: |
           pip install -r requirements.txt
@@ -67,3 +70,29 @@ jobs:
 #        with:
 #          name: test
 #          path: /ruff_result.txt
+  unit_test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: 3.12
+      - name: Install Pytest & requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install pytest          
+
+      - name: Pytest
+        id: test
+        run: |
+          pytest --tb=line  > pytest.txt
+          MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' pytest.txt)
+          echo "MESSAGE=${MESSAGE}" | tr -d '\n' | tr -d '\t' | tr -d '\r' >> $GITHUB_ENV          
+
+      - name: Echo
+        run: |
+          cat pytest.txt
