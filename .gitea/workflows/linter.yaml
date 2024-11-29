@@ -16,60 +16,16 @@ jobs:
         uses: tj-actions/bandit@v5.1
         with:
           targets: "." 
-          options: "-r"
-          
-  lint:
-    runs-on: ubuntu-latest
-    
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v2
+          options: "-r -o bandit_report.txt"
 
-      - name: Set up Python
-        uses: actions/setup-python@v2
+      - name: Upload bandit report
+        uses: actions/upload-artifact@v3
+        id: bandit-artifact-upload
         with:
-          python-version: 3.12
-      - name: Install Ruff & requirements.txt
-        run: |
-          pip install -r requirements.txt
-          pip install ruff
-
-      - name: Lint with Ruff
-        id: lint
-        run: |
-          export ruff_output=`ruff check --select ALL --ignore RUF --ignore G --ignore Q --output-format=grouped . --exit-zero`
-          echo "RUFF: ${ruff_output}" >> ruff_result.txt
-
-          if [ -n "${ruff_output}" ]; then
-            echo "Ruff found issues"
-            MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' ruff_result.txt)
-            echo "MESSAGE=${MESSAGE}" | tr -d '\n' >> $GITHUB_ENV
-          else
-            echo "MESSAGE=No issues found by Ruff">> $GITHUB_ENV
-          fi
-
-#      - name: tst
-#        run: |
-#          echo -e "RESLT: ${{ env.MESSAGE }} ${{ env.ruff_output }}"
-#          ls -l $GITHUB_ENV
-#          ls -l .
-#          echo "🔥Результат проверки:<br> $(cat ruff_result.txt) 🔥"
-#          echo ${{ github.event.issue.comments_url }}
-
-      - name: Create comment with results
-        uses: actions/github-script@v6
-        with:
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number, 
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '👨‍🔬 Результат:<br>${{env.MESSAGE}}<br><br>---<br>@${{ github.event.pull_request.user.login }}'
-            })
-#      - uses: actions/upload-artifact@v4
-#        with:
-#          name: test
-#          path: /ruff_result.txt
+          name: reports
+          path: ./bandit_report.txt
+          retention-days: 14
+      
   unit_test:
     runs-on: ubuntu-latest
 
@@ -89,6 +45,7 @@ jobs:
       - name: Pytest
         id: test
         run: |
+          pytest > pytest_report.txt
           pytest --tb=line  > pytest.txt
           MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' pytest.txt)
           echo "MESSAGE=${MESSAGE}" | tr -d '\n' | tr -d '\t' | tr -d '\r' >> $GITHUB_ENV          
@@ -96,3 +53,69 @@ jobs:
       - name: Echo
         run: |
           cat pytest.txt
+      
+      - name: Upload pytest report
+        if: always()
+        uses: actions/upload-artifact@v3
+        id: pytest-artifact-upload
+        with:
+          name: reports
+          path: ./pytest_report.txt
+          retention-days: 14
+
+  ruff_linter:
+    runs-on: ubuntu-latest
+    outputs:
+      output1: ${{ steps.ruff-artifact-upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: 3.12
+      - name: Install Ruff & requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install ruff
+
+      - name: Lint with Ruff
+        id: lint
+        run: |
+          export ruff_output=`ruff check --select ALL --ignore RUF --ignore G --ignore Q --output-format=grouped . --exit-zero`
+          ruff check --select ALL --ignore RUF --ignore G --ignore Q --output-format=full --exit-zero --output-file ruff_full_report.txt . 
+
+          echo "RUFF: ${ruff_output}" >> ruff_result.txt
+
+          if [ -n "${ruff_output}" ]; then
+            echo "Ruff found issues"
+            MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' ruff_result.txt)
+            echo "MESSAGE=${MESSAGE}" | tr -d '\n' >> $GITHUB_ENV
+          else
+            echo "MESSAGE=No issues found by Ruff">> $GITHUB_ENV
+          fi
+      
+      - name: Upload ruff report
+        uses: actions/upload-artifact@v3
+        id: ruff-artifact-upload
+        with:
+          name: reports
+          path: ./ruff_full_report.txt
+          retention-days: 14
+
+      - name: Create comment with results
+        uses: actions/github-script@v6
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number, 
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '👨‍🔬 Результат:<br>${{env.MESSAGE}}<br><br>---<br>@${{ github.event.pull_request.user.login }}<br>@${{ gitea.actor }}<br>---<br>Не забудьте глянуть артефакты! ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}'
+            })
+
+      
+
+
+  
