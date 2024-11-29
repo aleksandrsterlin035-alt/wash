@@ -4,8 +4,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 
-variables:
-  PYTHON_VERSION: 3.12
+# variables:
+#   PYTHON_VERSION: 3.12
 
 jobs:
   bandit:
@@ -28,7 +28,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v2
         with:
-          python-version: ${PYTHON_VERSION}
+          python-version: 3.12
       - name: Install Ruff & requirements.txt
         run: |
           pip install -r requirements.txt
@@ -80,7 +80,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v2
         with:
-          python-version: ${PYTHON_VERSION}
+          python-version: 3.12
       - name: Install Pytest & requirements.txt
         run: |
           pip install -r requirements.txt
