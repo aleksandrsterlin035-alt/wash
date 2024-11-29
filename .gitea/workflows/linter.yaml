@@ -89,7 +89,7 @@ jobs:
       - name: Pytest
         id: test
         run: |
-          pytest test_handles.py --tb=line  > pytest.txt
+          pytest --tb=line  > pytest.txt
           MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' pytest.txt)
           echo "MESSAGE=${MESSAGE}" | tr -d '\n' | tr -d '\t' | tr -d '\r' >> $GITHUB_ENV          
 
