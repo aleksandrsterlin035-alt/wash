@@ -43,7 +43,8 @@ class EUHandler:
         self.session.headers = self.headers
         self.is_authorized: bool = self.authorize()
 
-    def __loader(self, result: dict) -> ApplicationFromTableDTO:
+    @staticmethod
+    def __loader(result: dict) -> ApplicationFromTableDTO:
         """Загружает данные из словаря и создает объект ApplicationFromTableDTO.
 
         Args:
@@ -65,21 +66,21 @@ class EUHandler:
         auth_success = False  # Переменная для отслеживания успеха авторизации
 
         try:
-            self.response: requests.Response = self.session.get('https://eu.bmstu.ru/')
-            if self.response.ok:
-                soup: BeautifulSoup = BeautifulSoup(self.response.text, 'html.parser') # обеспечивает правильное заполнение данных для авторизации
+            response: requests.Response = self.session.get('https://eu.bmstu.ru/')
+            if response.ok:
+                soup: BeautifulSoup = BeautifulSoup(response.text, 'html.parser') # обеспечивает правильное заполнение данных для авторизации
                 execution_input = soup.find('input', {'name': 'execution'})
                 if execution_input:
                     payload["execution"] = execution_input["value"]
-                    self.response = self.session.post('https://proxy.bmstu.ru:8443/cas/login', data=payload)
-                    if self.response.ok:
+                    response = self.session.post('https://proxy.bmstu.ru:8443/cas/login', data=payload)
+                    if response.ok:
                         auth_success = True  # Успешная авторизация
                     else:
-                        logging.warning('Ошибка при авторизации: %s', self.response.text)
+                        logging.warning('Ошибка при авторизации: %s', response.text)
                 else:
                     logging.warning('Ошибка авторизации! Возможно, был открыт не тот сайт...')
             else:
-                logging.warning('Ошибка при запросе: %s', str(self.response))
+                logging.warning('Ошибка при запросе: %s', str(response))
 
         except requests.RequestException as e:
             logging.warning('Ошибка запроса: %s', e)
@@ -111,14 +112,15 @@ class EUHandler:
                                             enumerate(KEYS)}
                             logging.debug(request_data)
                             # Создаем ApplicationInfoDTO и добавляем его в список
-                            requests_list.append(self._EUHandler__loader(request_data))
+                            requests_list.append(self.__loader(request_data))
 
         except requests.RequestException as e:
             logging.warning('Ошибка запроса: %s', e)
 
         return requests_list  # Возвращаем список заявок
 
-    def __parse_person_row(self, person_row) -> Optional[PersonDTO]:
+    @staticmethod
+    def __parse_person_row(person_row) -> Optional[PersonDTO]:
         """Парсит строку таблицы с посетителями и возвращает объект PersonDTO.
 
         Args:
@@ -207,7 +209,9 @@ class EUHandler:
                             if person_table:
                                 person_rows = person_table.find_all('tr')
                                 for person_row in person_rows:
-                                    person_dto = self._EUHandler__parse_person_row(person_row)
+                                    person_dto = self.__parse_person_row(person_row)
+
+
                                     if person_dto:
                                         persons.append(person_dto)
 
