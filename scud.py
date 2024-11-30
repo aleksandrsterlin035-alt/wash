@@ -6,27 +6,15 @@ import logging
 from DTO import PersonDTO, ApplicationFromTableDTO, ApplicationInfoDTO  # Импортируем DTO
 from typing import List, Optional
 from adaptix import Retort
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Настройка логирования
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.DEBUG)
 
 KEYS = ('number', 'status', 'visit_date', 'people_num',
         'people', 'unit', 'purpose', 'creation_date')  # Cписок ключей для парсинга списка заявок
-
-
-def loader(result: dict) -> ApplicationInfoDTO:
-    """Загружает данные из словаря и создает объект ApplicationInfoDTO.
-
-    Args:
-        result (dict): Словарь с данными для создания ApplicationInfoDTO.
-
-    Returns:
-        ApplicationInfoDTO: Объект ApplicationInfoDTO с данными из словаря.
-    """
-    retort = Retort()
-    dto1 = retort.load(result, ApplicationFromTableDTO)
-    return dto1
-
 
 class EUHandler:
     """Класс для работы с системой EU (например, для авторизации и поиска заявок)."""
@@ -55,6 +43,18 @@ class EUHandler:
         self.session.headers = self.headers
         self.is_authorized: bool = self.authorize()
 
+    def __loader(self, result: dict) -> ApplicationFromTableDTO:
+        """Загружает данные из словаря и создает объект ApplicationFromTableDTO.
+
+        Args:
+            result (dict): Словарь с данными для создания ApplicationFromTableDTO.
+
+        Returns:
+            ApplicationFromTableDTO: Объект ApplicationFromTableDTO с данными из словаря.
+        """
+        retort = Retort()
+        return retort.load(result, ApplicationFromTableDTO)
+
     def authorize(self) -> bool:
         """Авторизует пользователя и возвращает статус авторизации.
 
@@ -62,18 +62,18 @@ class EUHandler:
             bool: True, если авторизация успешна, иначе False.
         """
         payload: dict = self.PAYLOAD_TEMPLATE.copy()
-        success = False  # Переменная для отслеживания успеха
+        auth_success = False  # Переменная для отслеживания успеха авторизации
 
         try:
             self.response: requests.Response = self.session.get('https://eu.bmstu.ru/')
             if self.response.ok:
-                soup: BeautifulSoup = BeautifulSoup(self.response.text, 'html.parser')
+                soup: BeautifulSoup = BeautifulSoup(self.response.text, 'html.parser') # обеспечивает правильное заполнение данных для авторизации
                 execution_input = soup.find('input', {'name': 'execution'})
                 if execution_input:
                     payload["execution"] = execution_input["value"]
                     self.response = self.session.post('https://proxy.bmstu.ru:8443/cas/login', data=payload)
                     if self.response.ok:
-                        success = True  # Успешная авторизация
+                        auth_success = True  # Успешная авторизация
                     else:
                         logging.warning('Ошибка при авторизации: %s', self.response.text)
                 else:
@@ -84,15 +84,15 @@ class EUHandler:
         except requests.RequestException as e:
             logging.warning('Ошибка запроса: %s', e)
 
-        return success  # Возвращаем результат
+        return auth_success  # Возвращаем результат
 
-    def get_requests_list(self) -> List[ApplicationInfoDTO]:
-        """Получает список заявок и возвращает их в виде списка ApplicationInfoDTO."""
+    def get_requests_list(self) -> List[ApplicationFromTableDTO]:
+        """Получает список заявок и возвращает их в виде списка ApplicationFromTableDTO."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return []
 
-        requests_list: List[ApplicationInfoDTO] = []  # Указываем, что это список объектов ApplicationInfoDTO
+        requests_list: List[ApplicationFromTableDTO] = []  # Указываем, что это список объектов ApplicationFromTableDTO
 
         try:
             response = self.session.get('https://eu.bmstu.ru/skud/requests/user/ok')
@@ -109,16 +109,16 @@ class EUHandler:
                         if len(columns) > 0:
                             request_data = {key: columns[i].text.strip() if i < len(columns) else None for i, key in
                                             enumerate(KEYS)}
-                            logging.info(request_data)
+                            logging.debug(request_data)
                             # Создаем ApplicationInfoDTO и добавляем его в список
-                            requests_list.append(loader(request_data))
+                            requests_list.append(self._EUHandler__loader(request_data))
 
         except requests.RequestException as e:
             logging.warning('Ошибка запроса: %s', e)
 
         return requests_list  # Возвращаем список заявок
 
-    def parse_person_row(self, person_row) -> Optional[PersonDTO]:
+    def __parse_person_row(self, person_row) -> Optional[PersonDTO]:
         """Парсит строку таблицы с посетителями и возвращает объект PersonDTO.
 
         Args:
@@ -191,14 +191,14 @@ class EUHandler:
                             details_soup = BeautifulSoup(details_response.text, 'html.parser')
                             details_table = details_soup.find('table',
                                                               class_='table table-striped')  # Таблица с деталями заявки
-                            details_rows = details_table.find_all('tr')  # Детали заявки в таблице
+                            details_rows = details_table.find_all('tr')  # Детали заявки в таблице (список из строк таблицы)
 
                             request_data = {}
-                            for detail_row in details_rows:
-                                detail_columns = detail_row.find_all('td')
-                                if len(detail_columns) == 2:  # Убедимся, что есть пара ключ-значение (Пример: {"status": "ok"})
+                            for detail_row in details_rows: # Рассматриваем каждую строчку таблицы по очереди
+                                detail_columns = detail_row.find_all('td') # Смотрим данные в строке таблицы
+                                if len(detail_columns) == 2:  # Убедимся, что есть пара ключ-значение (Пример: {"Статус заявки": "Одобрена"})
                                     key = detail_columns[0].text.strip()  # Статус заявки
-                                    value = detail_columns[1].text.strip()  # Одобрено
+                                    value = detail_columns[1].text.strip()  # Одобрена
                                     request_data[key] = value
 
                             # Извлекаем данные о лицах
@@ -207,7 +207,7 @@ class EUHandler:
                             if person_table:
                                 person_rows = person_table.find_all('tr')
                                 for person_row in person_rows:
-                                    person_dto = self.parse_person_row(person_row)
+                                    person_dto = self._EUHandler__parse_person_row(person_row)
                                     if person_dto:
                                         persons.append(person_dto)
 
@@ -236,15 +236,15 @@ if __name__ == '__main__':
     eu_handler = EUHandler()  # Создаем экземпляр класса EUHandler
 
     if eu_handler.is_authorized:
-        logging.info('Пользователь авторизован.')
+        logging.debug('Пользователь авторизован.')
 
         # Получаем список всех заявок
         requests_list = eu_handler.get_requests_list()
-        logging.info(f"Найдено заявок: {len(requests_list)}")
+        logging.debug(f"Найдено заявок: {len(requests_list)}")
 
         # Выводим информацию о каждой заявке
         for request in requests_list:
-            logging.info(
+            logging.debug(
                 f"Заявка: Номер: {request.number}, День посещения: {request.visit_date}, Количество посетителей: {request.people_num},\
             Посетители: {request.people}, Подразделение: {request.unit}, Цель визита: {request.purpose}, Дата создания заявки: {request.creation_date}")
 
@@ -254,23 +254,23 @@ if __name__ == '__main__':
 
         if result_dto:
             # Выводим подробную информацию о заявке
-            logging.info("Заявка успешно найдена:")
-            logging.info(f"Номер: {result_dto.number}")
-            logging.info(f"Статус: {result_dto.status}")
-            logging.info(f"Дата создания заявки: {result_dto.creation_date}")
-            logging.info(f"День посещения: {result_dto.visit_date}")
-            logging.info(f"Корпуса: {result_dto.facility}")
-            logging.info(f"Создатель заявки: {result_dto.creator}")
-            logging.info(f"Цель визита: {result_dto.purpose}")
-            logging.info(f"Время отправки на согласование: {result_dto.sent_for_approval}")
-            logging.info(f"Заявку обработал: {result_dto.processed_by}")
-            logging.info(f"Примечание: {result_dto.note}")
+            logging.debug("Заявка успешно найдена:")
+            logging.debug(f"Номер: {result_dto.number}")
+            logging.debug(f"Статус: {result_dto.status}")
+            logging.debug(f"Дата создания заявки: {result_dto.creation_date}")
+            logging.debug(f"День посещения: {result_dto.visit_date}")
+            logging.debug(f"Корпуса: {result_dto.facility}")
+            logging.debug(f"Создатель заявки: {result_dto.creator}")
+            logging.debug(f"Цель визита: {result_dto.purpose}")
+            logging.debug(f"Время отправки на согласование: {result_dto.sent_for_approval}")
+            logging.debug(f"Заявку обработал: {result_dto.processed_by}")
+            logging.debug(f"Примечание: {result_dto.note}")
 
             # Выводим информацию о посетителях
             if result_dto.persons:
-                logging.info("Посетители:")
+                logging.debug("Посетители:")
                 for person in result_dto.persons:
-                    logging.info(f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
+                    logging.debug(f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
         else:
             logging.warning("Заявка не найдена.")
     else:
