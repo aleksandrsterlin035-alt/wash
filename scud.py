@@ -16,6 +16,7 @@ logging.basicConfig(level=logging.DEBUG)
 KEYS = ('number', 'status', 'visit_date', 'people_num',
         'people', 'unit', 'purpose', 'creation_date')  # Cписок ключей для парсинга списка заявок
 
+
 class EUHandler:
     """Класс для работы с системой EU (например, для авторизации и поиска заявок)."""
 
@@ -68,7 +69,8 @@ class EUHandler:
         try:
             response: requests.Response = self.session.get('https://eu.bmstu.ru/')
             if response.ok:
-                soup: BeautifulSoup = BeautifulSoup(response.text, 'html.parser') # обеспечивает правильное заполнение данных для авторизации
+                soup: BeautifulSoup = BeautifulSoup(response.text,
+                                                    'html.parser')  # обеспечивает правильное заполнение данных для авторизации
                 execution_input = soup.find('input', {'name': 'execution'})
                 if execution_input:
                     payload["execution"] = execution_input["value"]
@@ -193,11 +195,12 @@ class EUHandler:
                             details_soup = BeautifulSoup(details_response.text, 'html.parser')
                             details_table = details_soup.find('table',
                                                               class_='table table-striped')  # Таблица с деталями заявки
-                            details_rows = details_table.find_all('tr')  # Детали заявки в таблице (список из строк таблицы)
+                            details_rows = details_table.find_all(
+                                'tr')  # Детали заявки в таблице (список из строк таблицы)
 
                             request_data = {}
-                            for detail_row in details_rows: # Рассматриваем каждую строчку таблицы по очереди
-                                detail_columns = detail_row.find_all('td') # Смотрим данные в строке таблицы
+                            for detail_row in details_rows:  # Рассматриваем каждую строчку таблицы по очереди
+                                detail_columns = detail_row.find_all('td')  # Смотрим данные в строке таблицы
                                 if len(detail_columns) == 2:  # Убедимся, что есть пара ключ-значение (Пример: {"Статус заявки": "Одобрена"})
                                     key = detail_columns[0].text.strip()  # Статус заявки
                                     value = detail_columns[1].text.strip()  # Одобрена
@@ -210,7 +213,6 @@ class EUHandler:
                                 person_rows = person_table.find_all('tr')
                                 for person_row in person_rows:
                                     person_dto = self.__parse_person_row(person_row)
-
 
                                     if person_dto:
                                         persons.append(person_dto)
@@ -274,7 +276,8 @@ if __name__ == '__main__':
             if result_dto.persons:
                 logging.debug("Посетители:")
                 for person in result_dto.persons:
-                    logging.debug(f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
+                    logging.debug(
+                        f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
         else:
             logging.warning("Заявка не найдена.")
     else:
