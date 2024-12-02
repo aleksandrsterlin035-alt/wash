@@ -1,3 +1,4 @@
+import datetime
 import os
 import requests
 from bs4 import BeautifulSoup
@@ -7,6 +8,7 @@ from DTO import PersonDTO, ApplicationFromTableDTO, ApplicationInfoDTO  # Имп
 from typing import List, Optional
 from adaptix import Retort
 import urllib3
+import random
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -236,6 +238,19 @@ class EUHandler:
             logging.warning('Ошибка запроса: %s', e)
 
         return result_dto  # Возвращаем найденную заявку или None
+
+    def create_pass_request(self, peoples: list[PersonDTO], date: datetime.date, purpose: str, units: tuple[str]):
+        """
+        Args:
+            peoples list[PersonDTO]: Список людей, на которых необходимо сделать заявку
+            date datetime.date: Дата, на которую необходимо сделать заявку
+            purpose str: Цель визита
+
+        Returns:
+            tuple[bool, str|None, str|None]: Статус успеха создания, номер заявки, ссылка на заявку
+
+        """
+        return True, random.randint(1000, 9999), "http://test.loc/42"
 
 
 if __name__ == '__main__':
