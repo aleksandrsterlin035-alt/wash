@@ -3,30 +3,102 @@ import requests
 from bs4 import BeautifulSoup
 from fake_useragent import UserAgent
 import logging
-from DTO import PersonDTO, ApplicationFromTableDTO, ApplicationInfoDTO  # Импортируем DTO
+from DTO import PersonDTO, ApplicationFromTableDTO, ApplicationInfoDTO
 from typing import List, Optional
 from adaptix import Retort
 import urllib3
+import datetime
+import random
+import os
+import psycopg2
+import json
 
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+# Отключаем предупреждения об SSL-сертификатах
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Настройка логирования
 logging.basicConfig(level=logging.DEBUG)
 
-KEYS = ('number', 'status', 'visit_date', 'people_num',
-        'people', 'unit', 'purpose', 'creation_date')  # Cписок ключей для парсинга списка заявок
+KEYS = ('number', 'status', 'visit_date', 'people_num', 'people', 'unit', 'purpose', 'creation_date')
+
+# Пример подключения к базе
+def get_db_connection():
+    return psycopg2.connect(DATABASE_URL)
+
+
+def create_pass_request_in_db(visit_date: str, corp: str, visitors: list, created_by: int) -> int:
+    """Создать заявку в БД и вернуть её номер."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    # Генерируем номер заявки (можно сделать более продвинуто)
+    import random
+    request_number = random.randint(1000, 9999)
+
+    cur.execute(
+        "INSERT INTO passes (request_number, visit_date, corp, visitors, status, created_by) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id;",
+        (request_number, visit_date, corp, json.dumps(visitors), 'Создана', created_by)
+    )
+    new_id = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return request_number
+
+
+def get_user_requests_from_db(user_id: int):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT request_number, visit_date, corp, visitors, status, created_at FROM passes WHERE created_by = %s ORDER BY created_at DESC;",
+        (user_id,))
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    # rows будет списком кортежей
+    # Преобразуем их в словари для удобства
+    requests = []
+    for r in rows:
+        requests.append({
+            'number': r[0],
+            'date': r[1].strftime('%d.%m.%Y'),
+            'corp': r[2],
+            'visitors': r[3],
+            'status': r[4]
+        })
+    return requests
+
+
+def get_request_by_number_from_db(request_number: int, user_id: int):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT request_number, visit_date, corp, visitors, status, created_by, created_at FROM passes WHERE request_number = %s AND created_by = %s;",
+        (request_number, user_id))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    if row:
+        return {
+            'number': row[0],
+            'date': row[1].strftime('%d.%m.%Y'),
+            'corp': row[2],
+            'visitors': row[3],
+            'status': row[4]
+        }
+    return None
 
 class EUHandler:
-    """Класс для работы с системой EU (например, для авторизации и поиска заявок)."""
-
-    HEADERS: dict = {
+    """Класс для работы с системой EU BMSTU."""
+    HEADERS = {
         'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
         'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7'
     }
 
-    USERNAME: str = os.environ.get('EU_USERNAME', 'leonov_om')  # Имя пользователя
-    PASSWORD: str = os.environ.get('EU_PASSWORD', 'Kq1hED')  # Пароль
-    PAYLOAD_TEMPLATE: dict = {
+    USERNAME = os.environ.get('EU_USERNAME', 'leonov_om')
+    PASSWORD = os.environ.get('EU_PASSWORD', 'Kq1hED')
+    PAYLOAD_TEMPLATE = {
         'username': USERNAME,
         'password': PASSWORD,
         '_eventId': 'submit',
@@ -34,135 +106,84 @@ class EUHandler:
     }
 
     def __init__(self):
-        """Инициализирует экземпляр EUHandler и пытается авторизовать пользователя."""
-        self.USER_AGENT: str = UserAgent().random
-        self.headers: dict = self.HEADERS.copy()
+        """Инициализация EUHandler, настройка сессии и авторизация."""
+        self.USER_AGENT = UserAgent().random
+        self.headers = self.HEADERS.copy()
         self.headers["User-Agent"] = self.USER_AGENT
-        self.session: requests.Session = requests.Session()
+        self.session = requests.Session()
         self.session.verify = False
         self.session.headers = self.headers
-        self.is_authorized: bool = self.authorize()
+        self.is_authorized = self.authorize()
 
     @staticmethod
     def __loader(result: dict) -> ApplicationFromTableDTO:
-        """Загружает данные из словаря и создает объект ApplicationFromTableDTO.
-
-        Args:
-            result (dict): Словарь с данными для создания ApplicationFromTableDTO.
-
-        Returns:
-            ApplicationFromTableDTO: Объект ApplicationFromTableDTO с данными из словаря.
-        """
+        """Преобразует словарь в объект DTO."""
         retort = Retort()
         return retort.load(result, ApplicationFromTableDTO)
 
     def authorize(self) -> bool:
-        """Авторизует пользователя и возвращает статус авторизации.
-
-        Returns:
-            bool: True, если авторизация успешна, иначе False.
-        """
-        payload: dict = self.PAYLOAD_TEMPLATE.copy()
-        auth_success = False  # Переменная для отслеживания успеха авторизации
+        """Выполняет авторизацию в системе."""
+        payload = self.PAYLOAD_TEMPLATE.copy()
+        auth_success = False
 
         try:
-            response: requests.Response = self.session.get('https://eu.bmstu.ru/')
+            response = self.session.get('https://eu.bmstu.ru/')
             if response.ok:
-                soup: BeautifulSoup = BeautifulSoup(response.text, 'html.parser') # обеспечивает правильное заполнение данных для авторизации
+                soup = BeautifulSoup(response.text, 'html.parser')
                 execution_input = soup.find('input', {'name': 'execution'})
+
                 if execution_input:
                     payload["execution"] = execution_input["value"]
-                    response = self.session.post('https://proxy.bmstu.ru:8443/cas/login', data=payload)
-                    if response.ok:
-                        auth_success = True  # Успешная авторизация
-                    else:
-                        logging.warning('Ошибка при авторизации: %s', response.text)
+                    response = self.session.post(
+                        'https://proxy.bmstu.ru:8443/cas/login',
+                        data=payload
+                    )
+                    auth_success = response.ok
                 else:
-                    logging.warning('Ошибка авторизации! Возможно, был открыт не тот сайт...')
+                    logging.warning('Ошибка авторизации: не найден элемент execution.')
             else:
-                logging.warning('Ошибка при запросе: %s', str(response))
-
+                logging.warning('Ошибка при запросе авторизации: %s', str(response))
         except requests.RequestException as e:
-            logging.warning('Ошибка запроса: %s', e)
+            logging.warning('Ошибка запроса авторизации: %s', e)
 
-        return auth_success  # Возвращаем результат
+        return auth_success
 
     def get_requests_list(self) -> List[ApplicationFromTableDTO]:
-        """Получает список заявок и возвращает их в виде списка ApplicationFromTableDTO."""
+        """Возвращает список заявок."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return []
 
-        requests_list: List[ApplicationFromTableDTO] = []  # Указываем, что это список объектов ApplicationFromTableDTO
-
+        requests_list = []
         try:
             response = self.session.get('https://eu.bmstu.ru/skud/requests/user/ok')
             if response.ok:
                 soup = BeautifulSoup(response.text, 'html.parser')
-                # Ищем таблицу с заявками, которая имеет класс 'table table-striped'
                 requests_table = soup.find('table', class_='table table-striped')
 
                 if requests_table:
-                    # Получаем все строки таблицы
                     rows = requests_table.find_all('tr')
-                    for row in rows[1:]:  # Пропускаем заголовок
-                        columns = row.find_all('td')  # Получаем все ячейки в строке
+                    for row in rows[1:]:
+                        columns = row.find_all('td')
                         if len(columns) > 0:
-                            request_data = {key: columns[i].text.strip() if i < len(columns) else None for i, key in
-                                            enumerate(KEYS)}
+                            request_data = {
+                                key: columns[i].text.strip() if i < len(columns) else None
+                                for i, key in enumerate(KEYS)
+                            }
                             logging.debug(request_data)
-                            # Создаем ApplicationInfoDTO и добавляем его в список
                             requests_list.append(self.__loader(request_data))
-
         except requests.RequestException as e:
-            logging.warning('Ошибка запроса: %s', e)
+            logging.warning('Ошибка получения списка заявок: %s', e)
 
-        return requests_list  # Возвращаем список заявок
-
-    @staticmethod
-    def __parse_person_row(person_row) -> Optional[PersonDTO]:
-        """Парсит строку таблицы с посетителями и возвращает объект PersonDTO.
-
-        Args:
-            person_row: Строка таблицы с данными о посетителе.
-
-        Returns:
-            Optional[PersonDTO]: Объект PersonDTO с данными о посетителе, если данные корректны, иначе None.
-        """
-        person_columns = person_row.find_all('td')
-
-        # Проверяем, что в строке достаточно колонок
-        if len(person_columns) >= 6:
-            phone = person_columns[0].text.strip()
-            last_name = person_columns[1].text.strip()
-            first_name = person_columns[2].text.strip()
-            patronymic = person_columns[3].text.strip()
-
-            return PersonDTO(
-                first_name=first_name,
-                mid_name=patronymic,
-                last_name=last_name,
-                phone=phone
-            )
-
-        logging.warning("Недостаточно данных в строке с посетителем.")
-        return None  # Если данных недостаточно, возвращаем None
+        return requests_list
 
     def find_request_by_number(self, request_number: str) -> Optional[ApplicationInfoDTO]:
-        """Ищет заявку по номеру и возвращает результат.
-
-        Args:
-            request_number (str): Номер заявки для поиска.
-
-        Returns:
-            Optional[ApplicationInfoDTO]: Объект ApplicationInfoDTO с данными о заявке, если она найдена, иначе None.
-        """
+        """Ищет заявку по номеру."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return None
 
         result_dto = None
-
         try:
             response = self.session.get('https://eu.bmstu.ru/skud/requests/user/ok')
             if response.ok:
@@ -173,49 +194,33 @@ class EUHandler:
                     rows = requests_table.find_all('tr')
                     request_link = None
 
-                    for row in rows[1:]:  # Пропускаем заголовок
+                    for row in rows[1:]:
                         columns = row.find_all('td')
                         if len(columns) > 0:
-                            number = columns[0].text.strip()  # Номер заявки
+                            number = columns[0].text.strip()
                             if number == request_number:
                                 link = row.find('td', onclick=True)
                                 if link:
                                     onclick_value = link['onclick']
-                                    request_link = onclick_value.split("'")[1]  # Получаем UUID из строки
-                                else:
-                                    logging.warning('Ссылка на заявку не найдена.')  # Логируем предупреждение
-                                    return None  # Возвращаем None, если ссылка не найдена
+                                    request_link = onclick_value.split("'")[1]
 
                     if request_link:
                         request_details_url = f'https://eu.bmstu.ru{request_link}'
                         details_response = self.session.get(request_details_url)
                         if details_response.ok:
                             details_soup = BeautifulSoup(details_response.text, 'html.parser')
-                            details_table = details_soup.find('table',
-                                                              class_='table table-striped')  # Таблица с деталями заявки
-                            details_rows = details_table.find_all('tr')  # Детали заявки в таблице (список из строк таблицы)
+                            details_table = details_soup.find('table', class_='table table-striped')
+                            details_rows = details_table.find_all('tr')
 
                             request_data = {}
-                            for detail_row in details_rows: # Рассматриваем каждую строчку таблицы по очереди
-                                detail_columns = detail_row.find_all('td') # Смотрим данные в строке таблицы
-                                if len(detail_columns) == 2:  # Убедимся, что есть пара ключ-значение (Пример: {"Статус заявки": "Одобрена"})
-                                    key = detail_columns[0].text.strip()  # Статус заявки
-                                    value = detail_columns[1].text.strip()  # Одобрена
+                            for detail_row in details_rows:
+                                detail_columns = detail_row.find_all('td')
+                                if len(detail_columns) == 2:
+                                    key = detail_columns[0].text.strip()
+                                    value = detail_columns[1].text.strip()
                                     request_data[key] = value
 
-                            # Извлекаем данные о лицах
-                            person_table = details_soup.find('tbody', id='visitors_r')
-                            persons = []
-                            if person_table:
-                                person_rows = person_table.find_all('tr')
-                                for person_row in person_rows:
-                                    person_dto = self.__parse_person_row(person_row)
-
-
-                                    if person_dto:
-                                        persons.append(person_dto)
-
-                            # Создаем ApplicationInfoDTO с использованием загруженных данных
+                            persons = []  # Если нужно, можно добавить парсинг посетителей.
                             result_dto = ApplicationInfoDTO(
                                 number=request_data.get("№", ""),
                                 status=request_data.get("Статус заявки", ""),
@@ -223,18 +228,22 @@ class EUHandler:
                                 facility=request_data.get("Корпуса", ""),
                                 creation_date=request_data.get("Дата создания", ""),
                                 creator=request_data.get("Пользователь", ""),
-                                persons=persons,  # Добавляем список людей
+                                persons=persons,
                                 purpose=request_data.get("Цель визита", ""),
                                 sent_for_approval=request_data.get("Время отправки на согласование", ""),
                                 processed_by=request_data.get("Заявку обработал", ""),
                                 note=request_data.get("Примечание", "")
                             )
-
         except requests.RequestException as e:
-            logging.warning('Ошибка запроса: %s', e)
+            logging.warning('Ошибка запроса заявки: %s', e)
 
-        return result_dto  # Возвращаем найденную заявку или None
+        return result_dto
 
+    def create_pass_request(self, peoples: List[PersonDTO], date: datetime.date, purpose: str, units: tuple[str]):
+        """
+        Создает новую заявку (заглушка).
+        """
+        return True, random.randint(1000, 9999), "http://test.loc/42"
 
 if __name__ == '__main__':
     eu_handler = EUHandler()  # Создаем экземпляр класса EUHandler
@@ -274,7 +283,8 @@ if __name__ == '__main__':
             if result_dto.persons:
                 logging.debug("Посетители:")
                 for person in result_dto.persons:
-                    logging.debug(f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
+                    logging.debug(
+                        f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
         else:
             logging.warning("Заявка не найдена.")
     else:
