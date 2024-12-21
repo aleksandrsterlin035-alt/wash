@@ -1,14 +1,12 @@
-version: "3.9"
+version: "3.12"
+
 services:
   bot:
     build:
       context: .
       dockerfile: Dockerfile
-    environment:
-      - BOT_TOKEN=${BOT_TOKEN}
-      - EU_USERNAME=${EU_USERNAME}
-      - EU_PASSWORD=${EU_PASSWORD}
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    env_file:
+      - ./environment
     depends_on:
       - db
     volumes:

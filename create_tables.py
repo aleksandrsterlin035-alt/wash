@@ -1,10 +1,8 @@
+import os
 import psycopg2
-from psycopg2 import sql
 
-# Данные для подключения к базе данных
-DATABASE_URL = "postgresql://botuser:botpassword@localhost:5432/botdb"
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# SQL-запросы для создания таблиц
 CREATE_USERS_TABLE = """
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
@@ -28,15 +26,12 @@ CREATE TABLE IF NOT EXISTS passes (
 
 def create_tables():
     try:
-        # Подключаемся к базе данных
         conn = psycopg2.connect(DATABASE_URL)
         cur = conn.cursor()
 
-        # Создаём таблицы
         cur.execute(CREATE_USERS_TABLE)
         cur.execute(CREATE_PASSES_TABLE)
 
-        # Применяем изменения
         conn.commit()
         print("Таблицы успешно созданы или уже существуют.")
 
