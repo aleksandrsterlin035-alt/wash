@@ -21,7 +21,7 @@ class TestEUHandler(unittest.TestCase):
         self.assertTrue(isinstance(pass_info, ApplicationInfoDTO))
 
     def test_getlist(self):
-        self.assertTrue(isinstance(i, ApplicationInfoDTO) for i in self.connector.get_requests_list())
+        self.assertTrue(isinstance(i, ApplicationFromTableDTO) for i in self.connector.get_requests_list())
 
     def test_passes_info(self):
         all_passes = self.connector.get_requests_list()
