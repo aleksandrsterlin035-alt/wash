@@ -174,15 +174,15 @@ class EUHandler:
         Создает новую заявку (заглушка).
         """
         return True, random.randint(1000, 9999), "http://test.loc/42"
-
+        """
         Returns:
             tuple[bool, str|None, str|None]: Статус успеха создания, номер заявки, ссылка на заявку
-
         """
+
         return True, random.randint(1000, 9999), "http://test.loc/42"
 
 
-if __name__ == '__main__':
+"""if __name__ == '__main__':
     eu_handler = EUHandler()  # Создаем экземпляр класса EUHandler
 
     if eu_handler.is_authorized:
@@ -225,4 +225,4 @@ if __name__ == '__main__':
         else:
             logging.warning("Заявка не найдена.")
     else:
-        logging.warning("Не удалось авторизоваться. Проверьте логин и пароль.")
+        logging.warning("Не удалось авторизоваться. Проверьте логин и пароль.")"""
