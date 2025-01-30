@@ -1,12 +1,12 @@
-version: "3.12"
+version: "2.2"
 
 services:
   bot:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: ./src/Dockerfile
     env_file:
-      - ./environment
+      - ./env
     depends_on:
       - db
     volumes:
@@ -15,7 +15,7 @@ services:
     container_name: telegram_bot
 
   db:
-    image: postgres:15
+    image: postgres:15-alpine
     environment:
       POSTGRES_USER: botuser
       POSTGRES_PASSWORD: botpassword
@@ -24,7 +24,6 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     container_name: postgres_db
 
 volumes:

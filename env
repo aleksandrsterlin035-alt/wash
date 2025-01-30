@@ -4,4 +4,4 @@ EU_PASSWORD=Kq1hED
 POSTGRES_USER=botuser
 POSTGRES_PASSWORD=botpassword
 POSTGRES_DB=botdb
-DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+DATABASE_URL=postgresql://botuser:botpassword@db:5432/botdb

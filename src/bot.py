@@ -1,6 +1,6 @@
 import os
 import logging
-import datetime
+from datetime import datetime, date, timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder, CommandHandler, ContextTypes,
@@ -26,9 +26,8 @@ eu_handler = EUHandler()
 
 def has_access(user_id: int) -> bool:
     return user_id in ALLOWED_USER_IDS
-#Показать главное меню
+# Показать главное меню
 async def show_main_menu(query):
-    """ Редактирует сообщение и показывает главное меню."""
     keyboard = [
         [InlineKeyboardButton("Создать заявку", callback_data="start_request")],
         [InlineKeyboardButton("Посмотреть мои заявки", callback_data="view_requests")],
@@ -39,7 +38,7 @@ async def show_main_menu(query):
         "Добро пожаловать! Выберите действие:",
         reply_markup=reply_markup
     )
-#Обработчик команды /start
+# /start
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user_id = update.effective_user.id
 
@@ -66,30 +65,32 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "Добро пожаловать! Выберите действие:",
             reply_markup=reply_markup
         )
-#Начало создания заявки: выбор даты
+# Начало создания заявки: выбор даты
 async def start_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Выбор даты посещения."""
     query = update.callback_query
     await query.answer()
 
     user_id = query.from_user.id
     user_data[user_id] = {}
 
-    today = datetime.date.today()
+    today = date.today()
+
     dates = [
-        (today + datetime.timedelta(days=i)).strftime("%d.%m.%Y")
+        (today + timedelta(days=i)).strftime("%Y-%m-%d")
         for i in range(7)
-        if (today + datetime.timedelta(days=i)).weekday() != 6
+        if (today + timedelta(days=i)).weekday() != 6
     ]
 
-    keyboard = [[InlineKeyboardButton(date, callback_data=f"select_date:{date}")] for date in dates]
+    keyboard = [
+        [InlineKeyboardButton(d, callback_data=f"select_date:{d}")]
+        for d in dates
+    ]
     keyboard.append([InlineKeyboardButton("Назад в главное меню", callback_data="go_back")])
 
     reply_markup = InlineKeyboardMarkup(keyboard)
     await query.edit_message_text("Выберите дату посещения:", reply_markup=reply_markup)
 
 async def select_date(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Пользователь выбрал дату, переходим к множественному выбору корпусов."""
     query = update.callback_query
     await query.answer()
 
@@ -98,13 +99,11 @@ async def select_date(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     user_data[user_id]['visit_date'] = selected_date
     user_data[user_id]['corps'] = []
-
     user_data[user_id]['editing_corps_mode'] = False
 
     await show_corps_menu(query, user_id)
-#Меню для множественного выбора корпусов
+# Меню для множественного выбора корпусов
 async def show_corps_menu(query, user_id):
-    """Отображает кнопки со всеми корпусами + текущий выбор."""
     all_corps = ["ГУК", "УЛК", "Роботоцентр", "НОМТЦ", "СМ+Э", "МНКП", "СК"]
     chosen = set(user_data[user_id]['corps'])
 
@@ -128,7 +127,6 @@ async def show_corps_menu(query, user_id):
     )
 
 async def toggle_corp(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Добавляет/удаляет выбранный корпус из списка."""
     query = update.callback_query
     await query.answer()
 
@@ -183,21 +181,21 @@ async def show_visitors_menu_first_creation(query, context):
         text = "Текущие посетители:\n" + "\n".join(text_lines)
 
     keyboard = []
-    # Кнопки "Редактировать" / "Удалить" для каждого посетителя
     for i, v in enumerate(visitors):
         row_buttons = [
             InlineKeyboardButton(f"Редактировать {i + 1}", callback_data=f"edit_visitor:{i}"),
             InlineKeyboardButton(f"Удалить {i + 1}", callback_data=f"remove_visitor:{i}")
         ]
         keyboard.append(row_buttons)
+
     keyboard.append([InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_from_edit")])
+
     if visitors:
         keyboard.append([
             InlineKeyboardButton("К проверке данных", callback_data="confirm_data"),
             InlineKeyboardButton("Назад в главное меню", callback_data="go_back")
         ])
     else:
-        # Если посетителей нет, нет смысла идти к confirm_data
         keyboard.append([
             InlineKeyboardButton("Назад в главное меню", callback_data="go_back")
         ])
@@ -206,7 +204,7 @@ async def show_visitors_menu_first_creation(query, context):
         text,
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
-# Обработчик текстовых сообщений (handle_visitor_input)
+# Обработчик текстовых сообщений (FIO посетителей)
 async def handle_visitor_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user_id = update.effective_chat.id
     text = update.message.text
@@ -264,13 +262,8 @@ async def handle_visitor_input(update: Update, context: ContextTypes.DEFAULT_TYP
         await update.message.reply_text(
             "Неизвестное действие. Используйте меню для добавления или редактирования посетителей."
         )
-# Универсальное меню «Редактировать посетителей»
+
 async def edit_visitors(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Вызывается при нажатии "Изменить посетителей" в меню "Что изменить?"
-    Показывает то же меню, что и при первом добавлении,
-    но уже с существующими посетителями.
-    """
     query = update.callback_query
     await query.answer()
 
@@ -282,13 +275,6 @@ async def edit_visitors(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await edit_visitors_menu(query, context)
 
 async def edit_visitors_menu(query, context):
-    """
-    Меню для вывода списка посетителей + кнопок редактирования:
-    - Редактировать i-го
-    - Удалить i-го
-    - Добавить нового
-    - "К проверке данных" + "Назад в главное меню" (если есть посетители)
-    """
     user_id = query.from_user.id
     visitors = user_data[user_id].get('visitors', [])
 
@@ -302,7 +288,6 @@ async def edit_visitors_menu(query, context):
         text = "Текущие посетители:\n" + "\n".join(text_lines)
 
     keyboard = []
-    # Кнопки "Редактировать" / "Удалить"
     for i, v in enumerate(visitors):
         row_buttons = [
             InlineKeyboardButton(f"Редактировать {i + 1}", callback_data=f"edit_visitor:{i}"),
@@ -310,17 +295,14 @@ async def edit_visitors_menu(query, context):
         ]
         keyboard.append(row_buttons)
 
-    # Кнопка "Добавить" нового посетителя
     keyboard.append([InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_from_edit")])
 
     if visitors:
-        # Если есть хоть один посетитель, показываем кнопку "К проверке данных"
         keyboard.append([
             InlineKeyboardButton("К проверке данных", callback_data="confirm_data"),
             InlineKeyboardButton("Назад в главное меню", callback_data="go_back")
         ])
     else:
-        # Иначе только "Назад в главное меню"
         keyboard.append([
             InlineKeyboardButton("Назад в главное меню", callback_data="go_back")
         ])
@@ -367,11 +349,8 @@ async def edit_visitors_menu_from_message(update: Update, context: ContextTypes.
         text,
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
-# Колбэки "Добавить посетителя", "Редактировать", "Удалить"
+
 async def add_visitor_from_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Ставим state='adding_visitor_in_edit_mode', ждём FIO в handle_visitor_input.
-    """
     query = update.callback_query
     await query.answer()
 
@@ -386,10 +365,6 @@ async def add_visitor_from_edit(update: Update, context: ContextTypes.DEFAULT_TY
     )
 
 async def edit_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    При нажатии "Редактировать i" для конкретного посетителя.
-    Ставим state='editing_specific_visitor', запрашиваем новое ФИО.
-    """
     query = update.callback_query
     await query.answer()
 
@@ -414,9 +389,6 @@ async def edit_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     )
 
 async def remove_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Удаляем посетителя из списка по индексу.
-    """
     query = update.callback_query
     await query.answer()
 
@@ -429,14 +401,8 @@ async def remove_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         visitors.pop(index)
 
     await edit_visitors_menu(query, context)
-# Подтверждение данных и создание заявки
+# Подтверждение данных
 async def confirm_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-     Показываем сводку: Дата, список корпусов, список посетителей, кнопки:
-     [Создать], [Изменить], [Назад в главное меню].
-     Если посетителей нет, не даём перейти к сводке,
-     а просим сперва добавить хотя бы одного.
-    """
     query = update.callback_query
     await query.answer()
 
@@ -447,10 +413,8 @@ async def confirm_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     corps_list = data.get('corps', [])
     visitors = data.get('visitors', [])
 
-    # Если нет посетителей, запрещаем переход к проверке
     if not visitors:
         await query.edit_message_text("Нужно добавить хотя бы одного посетителя, прежде чем перейти к проверке данных!")
-        
         await edit_visitors_menu(query, context)
         return
 
@@ -461,7 +425,7 @@ async def confirm_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     ) or "–"
 
     summary = (
-        f"Дата посещения: {visit_date}\n"
+        f"Дата посещения: {visit_date}\n"  
         f"Корпуса: {corps_text}\n"
         f"Посетители:\n{visitors_info}"
     )
@@ -477,15 +441,8 @@ async def confirm_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         f"Проверьте правильность данных:\n\n{summary}",
         reply_markup=reply_markup
     )
-#Меню "Что изменить?"
+# Меню "Что изменить?"
 async def edit_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Показывает кнопки:
-     - Изменить дату
-     - Изменить корпуса
-     - Изменить посетителей
-     - К проверке данных
-    """
     query = update.callback_query
     await query.answer()
 
@@ -500,36 +457,36 @@ async def edit_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await query.edit_message_text("Что вы хотите изменить?", reply_markup=reply_markup)
 
 async def edit_date(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Повторяем логику выбора даты и после установки даты снова показываем confirm_data.
-    """
     query = update.callback_query
     await query.answer()
 
-    today = datetime.date.today()
+    today = date.today()
     dates = [
-        (today + datetime.timedelta(days=i)).strftime("%d.%m.%Y")
+        (today + timedelta(days=i)).strftime("%d.%m.%Y")
         for i in range(7)
-        if (today + datetime.timedelta(days=i)).weekday() != 6
+        if (today + timedelta(days=i)).weekday() != 6
     ]
 
-    keyboard = [[InlineKeyboardButton(date, callback_data=f"edit_date_picked:{date}")] for date in dates]
+    keyboard = [
+        [InlineKeyboardButton(dt, callback_data=f"edit_date_picked:{dt}")]
+        for dt in dates
+    ]
     keyboard.append([InlineKeyboardButton("Назад", callback_data="confirm_data")])
 
     reply_markup = InlineKeyboardMarkup(keyboard)
     await query.edit_message_text("Выберите новую дату:", reply_markup=reply_markup)
 
 async def edit_date_picked(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Сохраняем новую дату и возвращаемся к confirm_data.
-    """
     query = update.callback_query
     await query.answer()
 
     user_id = query.from_user.id
-    new_date = query.data.split(":")[1]
+    new_date_str = query.data.split(":")[1]
 
-    user_data[user_id]['visit_date'] = new_date
+    date_obj = datetime.strptime(new_date_str, "%d.%m.%Y")
+    iso_date = date_obj.strftime("%Y-%m-%d")
+
+    user_data[user_id]['visit_date'] = iso_date
     await confirm_data(update, context)
 
 async def edit_corps_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -539,11 +496,8 @@ async def edit_corps_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     user_data[user_id]['editing_corps_mode'] = True
 
     await show_corps_menu(query, user_id)
-# Создание заявки (запись в БД) и финальное сообщение
+
 async def create_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """
-    Запись в БД и финальное сообщение.
-    """
     query = update.callback_query
     user_id = query.from_user.id
     data = user_data[user_id]
@@ -588,8 +542,7 @@ async def view_requests(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     keyboard = [
-        [InlineKeyboardButton(f"Заявка №{req['number']} ({req['status']})",
-                              callback_data=f"view_request:{req['number']}")]
+        [InlineKeyboardButton(f"Заявка №{req['number']} ({req['status']})", callback_data=f"view_request:{req['number']}")]
         for req in user_requests
     ]
     keyboard.append([InlineKeyboardButton("Назад в главное меню", callback_data="go_back")])
@@ -694,7 +647,6 @@ async def search_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             ])
         )
 
-
 def main() -> None:
     application = ApplicationBuilder().token(BOT_TOKEN).build()
     application.add_handler(CommandHandler("start", start))
@@ -710,7 +662,6 @@ def main() -> None:
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_visitor_input))
 
     application.add_handler(CallbackQueryHandler(confirm_data, pattern="^confirm_data$"))
-
     application.add_handler(CallbackQueryHandler(create_request, pattern="^create_request$"))
 
     application.add_handler(CallbackQueryHandler(edit_request, pattern="^edit_request$"))
@@ -731,7 +682,6 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(go_back, pattern="^go_back$"))
 
     application.run_polling()
-
 
 if __name__ == "__main__":
     main()
