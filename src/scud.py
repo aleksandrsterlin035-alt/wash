@@ -27,7 +27,7 @@ class EUHandler:
     }
 
     USERNAME = os.environ.get('EU_USERNAME', 'leonov_om')
-    PASSWORD = os.environ.get('EU_PASSWORD', 'Kq1hED')
+    PASSWORD = os.environ.get('EU_PASSWORD', 'Lombay24')
     PAYLOAD_TEMPLATE = {
         'username': USERNAME,
         'password': PASSWORD,
@@ -169,20 +169,57 @@ class EUHandler:
 
         return result_dto
 
-    def create_pass_request(self, peoples: List[PersonDTO], date: datetime.date, purpose: str, units: tuple[str]):
-        """
-        Создает новую заявку (заглушка).
-        """
+    # Заглушка для создания заявки
+    '''def create_pass_request(self, peoples: List[PersonDTO], date: datetime.date, purpose: str, units: tuple[str]):
+        """Создает новую заявку (заглушка)."""
         return True, random.randint(1000, 9999), "http://test.loc/42"
+    '''
+
+    # Lля создания реальной заявки
+    def create_real_pass_request(self, visit_date: datetime.date, corps: List[str]) -> tuple[bool, Optional[str]]:
         """
-        Returns:
-            tuple[bool, str|None, str|None]: Статус успеха создания, номер заявки, ссылка на заявку
+        Создает реальную заявку, заполняя форму с фиксированными значениями:
+          - purpose: "участие в совещании"
+          - org_name: 'Региональный учебно-научный центр "Безопасность"'
+          - person_info: ""
         """
+        corp_map = {
+            "ГУК": "226af5b4-e38a-441c-8c09-81b2ecf190d8",
+            "УЛК": "47b3a853-6f06-43f3-ac85-6086fc936d9d",
+            "Роботоцентр": "671f1d62-008d-4ea3-89df-174fe6931c93",
+            "НОМТЦ": "6b18f348-2e36-4f37-bc72-b009e18715bc",
+            "СМ+Э": "82ba26d8-d9d5-47f1-bafe-3586227b7fa0",
+            "МТКП": "d905f4b6-9386-4858-8dd3-e6d9c480b45e",
+            "СК": "eddf3256-f65c-4242-9110-93e2d4e8fd00"
+        }
+        corps_values = [corp_map[c] for c in corps if c in corp_map]
+        payload = {
+            "admit_start": visit_date.strftime("%Y-%m-%d"),
+            "purpose": "участие в совещании",
+            "org_name": 'Региональный учебно-научный центр "Безопасность"',
+            "person_info": "",
+            "ones": "true",
+            "action": "add",
+            "person_id": "",
+            "org_id": "",
+            "org_path": "",
+            "sub": "Добавить пропуск"
+        }
+        # Добавляем выбранные корпуса в виде списка
+        if corps_values:
+            payload["corps[]"] = corps_values
 
-        return True, random.randint(1000, 9999), "http://test.loc/42"
+        try:
+            response = self.session.post("https://eu.bmstu.ru/skud/requests/addOnly", data=payload)
+            if response.ok:
+                return True, response.text
+            else:
+                logging.warning("Ошибка создания заявки: %s %s", response.status_code, response.text)
+        except requests.RequestException as e:
+            logging.warning("Ошибка запроса при создании заявки: %s", e)
+        return False, None
 
-
-"""if __name__ == '__main__':
+if __name__ == '__main__':
     eu_handler = EUHandler()  # Создаем экземпляр класса EUHandler
 
     if eu_handler.is_authorized:
@@ -195,8 +232,9 @@ class EUHandler:
         # Выводим информацию о каждой заявке
         for request in requests_list:
             logging.debug(
-                f"Заявка: Номер: {request.number}, День посещения: {request.visit_date}, Количество посетителей: {request.people_num},\
-            Посетители: {request.people}, Подразделение: {request.unit}, Цель визита: {request.purpose}, Дата создания заявки: {request.creation_date}")
+                f"Заявка: Номер: {request.number}, День посещения: {request.visit_date}, Количество посетителей: {request.people_num}, "
+                f"Посетители: {request.people}, Подразделение: {request.unit}, Цель визита: {request.purpose}, Дата создания заявки: {request.creation_date}"
+            )
 
         # Запрашиваем номер заявки для поиска
         request_number = input("Введите номер заявки для поиска: ")
@@ -212,7 +250,7 @@ class EUHandler:
             logging.debug(f"Корпуса: {result_dto.facility}")
             logging.debug(f"Создатель заявки: {result_dto.creator}")
             logging.debug(f"Цель визита: {result_dto.purpose}")
-            logging.debug(f"Время отправки на согласование: {result_dto.sent_for_approval}")
+            logging.debug(f"Отправлена на согласование: {result_dto.sent_for_approval}")
             logging.debug(f"Заявку обработал: {result_dto.processed_by}")
             logging.debug(f"Примечание: {result_dto.note}")
 
@@ -221,8 +259,9 @@ class EUHandler:
                 logging.debug("Посетители:")
                 for person in result_dto.persons:
                     logging.debug(
-                        f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}")
+                        f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}"
+                    )
         else:
             logging.warning("Заявка не найдена.")
     else:
-        logging.warning("Не удалось авторизоваться. Проверьте логин и пароль.")"""
+        logging.warning("Не удалось авторизоваться. Проверьте логин и пароль.")
