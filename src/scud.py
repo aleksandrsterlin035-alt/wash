@@ -7,17 +7,15 @@ from typing import List, Optional
 from adaptix import Retort
 import urllib3
 import datetime
-import random
 import os
+import re
 
 # Отключаем предупреждения об SSL-сертификатах
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# Настройка логирования
 logging.basicConfig(level=logging.DEBUG)
 
 KEYS = ('number', 'status', 'visit_date', 'people_num', 'people', 'unit', 'purpose', 'creation_date')
-
 
 class EUHandler:
     """Класс для работы с системой EU BMSTU."""
@@ -40,9 +38,11 @@ class EUHandler:
         self.USER_AGENT = UserAgent().random
         self.headers = self.HEADERS.copy()
         self.headers["User-Agent"] = self.USER_AGENT
+
         self.session = requests.Session()
         self.session.verify = False
         self.session.headers = self.headers
+
         self.is_authorized = self.authorize()
 
     @staticmethod
@@ -55,13 +55,11 @@ class EUHandler:
         """Выполняет авторизацию в системе."""
         payload = self.PAYLOAD_TEMPLATE.copy()
         auth_success = False
-
         try:
             response = self.session.get('https://eu.bmstu.ru/')
             if response.ok:
                 soup = BeautifulSoup(response.text, 'html.parser')
                 execution_input = soup.find('input', {'name': 'execution'})
-
                 if execution_input:
                     payload["execution"] = execution_input["value"]
                     response = self.session.post(
@@ -79,7 +77,7 @@ class EUHandler:
         return auth_success
 
     def get_requests_list(self) -> List[ApplicationFromTableDTO]:
-        """Возвращает список заявок."""
+        """Возвращает список заявок (с /skud/requests/user/ok)."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return []
@@ -90,7 +88,6 @@ class EUHandler:
             if response.ok:
                 soup = BeautifulSoup(response.text, 'html.parser')
                 requests_table = soup.find('table', class_='table table-striped')
-
                 if requests_table:
                     rows = requests_table.find_all('tr')
                     for row in rows[1:]:
@@ -108,7 +105,7 @@ class EUHandler:
         return requests_list
 
     def find_request_by_number(self, request_number: str) -> Optional[ApplicationInfoDTO]:
-        """Ищет заявку по номеру."""
+        """Ищет заявку по номеру (из /skud/requests/user/ok)."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return None
@@ -119,11 +116,9 @@ class EUHandler:
             if response.ok:
                 soup = BeautifulSoup(response.text, 'html.parser')
                 requests_table = soup.find('table', class_='table table-striped')
-
                 if requests_table:
                     rows = requests_table.find_all('tr')
                     request_link = None
-
                     for row in rows[1:]:
                         columns = row.find_all('td')
                         if len(columns) > 0:
@@ -135,8 +130,7 @@ class EUHandler:
                                     request_link = onclick_value.split("'")[1]
 
                     if request_link:
-                        request_details_url = f'https://eu.bmstu.ru{request_link}'
-                        details_response = self.session.get(request_details_url)
+                        details_response = self.session.get(f'https://eu.bmstu.ru{request_link}')
                         if details_response.ok:
                             details_soup = BeautifulSoup(details_response.text, 'html.parser')
                             details_table = details_soup.find('table', class_='table table-striped')
@@ -150,7 +144,7 @@ class EUHandler:
                                     value = detail_columns[1].text.strip()
                                     request_data[key] = value
 
-                            persons = []  # Если нужно, можно добавить парсинг посетителей.
+                            persons = []  # Если нужно, можно распарсить посетителей
                             result_dto = ApplicationInfoDTO(
                                 number=request_data.get("№", ""),
                                 status=request_data.get("Статус заявки", ""),
@@ -165,23 +159,15 @@ class EUHandler:
                                 note=request_data.get("Примечание", "")
                             )
         except requests.RequestException as e:
-            logging.warning('Ошибка запроса заявки: %s', e)
+            logging.warning('Ошибка при поиске заявки: %s', e)
 
         return result_dto
 
-    # Заглушка для создания заявки
-    '''def create_pass_request(self, peoples: List[PersonDTO], date: datetime.date, purpose: str, units: tuple[str]):
-        """Создает новую заявку (заглушка)."""
-        return True, random.randint(1000, 9999), "http://test.loc/42"
-    '''
-
-    # Lля создания реальной заявки
     def create_real_pass_request(self, visit_date: datetime.date, corps: List[str]) -> tuple[bool, Optional[str]]:
         """
-        Создает реальную заявку, заполняя форму с фиксированными значениями:
-          - purpose: "участие в совещании"
-          - org_name: 'Региональный учебно-научный центр "Безопасность"'
-          - person_info: ""
+        Создаёт реальную заявку (+заявку -> "Добавить пропуск"),
+        возвращает (True, html-ответ) или (False, None).
+        Из html-ответа парсим window.uuid_request=...
         """
         corp_map = {
             "ГУК": "226af5b4-e38a-441c-8c09-81b2ecf190d8",
@@ -193,6 +179,7 @@ class EUHandler:
             "СК": "eddf3256-f65c-4242-9110-93e2d4e8fd00"
         }
         corps_values = [corp_map[c] for c in corps if c in corp_map]
+
         payload = {
             "admit_start": visit_date.strftime("%Y-%m-%d"),
             "purpose": "участие в совещании",
@@ -205,63 +192,118 @@ class EUHandler:
             "org_path": "",
             "sub": "Добавить пропуск"
         }
-        # Добавляем выбранные корпуса в виде списка
         if corps_values:
             payload["corps[]"] = corps_values
 
         try:
-            response = self.session.post("https://eu.bmstu.ru/skud/requests/addOnly", data=payload)
-            if response.ok:
-                return True, response.text
+            r = self.session.post("https://eu.bmstu.ru/skud/requests/addOnly", data=payload)
+            if r.ok:
+                return True, r.text
             else:
-                logging.warning("Ошибка создания заявки: %s %s", response.status_code, response.text)
+                logging.warning("Ошибка создания заявки: %s %s", r.status_code, r.text)
         except requests.RequestException as e:
-            logging.warning("Ошибка запроса при создании заявки: %s", e)
+            logging.warning("Ошибка при создании заявки: %s", e)
         return False, None
 
+    def open_request_page(self, request_uuid: str) -> bool:
+        """Открываем страницу заявки: /skud/requests/uuid/{uuid}/ok."""
+        url = f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok"
+        try:
+            resp = self.session.get(url)
+            logging.debug("open_request_page %s -> %s", url, resp.status_code)
+            return resp.ok
+        except requests.RequestException as e:
+            logging.warning("Ошибка открытия страницы заявки: %s", e)
+            return False
+
+    # -- Автокомплит /skud/api/visitors?term=... --
+    def search_visitors_by_api(self, partial_name: str) -> list[dict]:
+        """
+        GET https://eu.bmstu.ru/skud/api/visitors?term={partial_name}
+        Возвращает JSON, например:
+        [
+          {
+            "person_id":"cd116670-91c7-11ef-bebe-8753117d52b2",
+            "fullname":"Буркэ Артем Игоревич",
+            "phone":"+74992636955",
+            "label":"Буркэ Артем Игоревич, +7(499) 263-69-55",
+            "value":"Буркэ Артем Игоревич, +7(499) 263-69-55"
+          },
+          ...
+        ]
+        """
+        url = f"https://eu.bmstu.ru/skud/api/visitors?term={partial_name}"
+        results = []
+        try:
+            r = self.session.get(url)
+            if r.ok:
+                data = r.json()
+                if isinstance(data, list):
+                    results = data
+                else:
+                    logging.warning("Ответ не является списком. %s", data)
+            else:
+                logging.warning("Ошибка автокомплита: %s %s", r.status_code, r.text)
+        except requests.RequestException as e:
+            logging.warning("Ошибка при поиске посетителей: %s", e)
+        return results
+
+    def add_visitor_by_id(self, request_uuid: str, person_id: str) -> bool:
+        """
+        POST /skud/visitors/addToReq  c параметрами:
+          req = <uuid заявки>
+          person_id = <person_id из JSON автокомплита>
+          sub = "Добавить"
+        """
+        payload = {
+            "req": request_uuid,
+            "person_id": person_id,
+            "sub": "Добавить"
+        }
+        try:
+            r = self.session.post("https://eu.bmstu.ru/skud/visitors/addToReq", data=payload)
+            if r.ok:
+                logging.debug("Добавили person_id=%s в заявку=%s", person_id, request_uuid)
+                return True
+            else:
+                logging.warning("Ошибка add_visitor_by_id: %s %s", r.status_code, r.text)
+                return False
+        except requests.RequestException as e:
+            logging.warning("Ошибка запроса add_visitor_by_id: %s", e)
+            return False
+
+
 if __name__ == '__main__':
-    eu_handler = EUHandler()  # Создаем экземпляр класса EUHandler
-
+    eu_handler = EUHandler()
     if eu_handler.is_authorized:
-        logging.debug('Пользователь авторизован.')
+        logging.debug("Авторизация успешна.")
 
-        # Получаем список всех заявок
-        requests_list = eu_handler.get_requests_list()
-        logging.debug(f"Найдено заявок: {len(requests_list)}")
+        # Пример создания заявки
+        ok, html_answer = eu_handler.create_real_pass_request(datetime.date.today(), ["ГУК"])
+        if ok and html_answer:
+            # Ищем uuid_request
+            match = re.search(r'window\.uuid_request\s*=\s*"([^"]+)"', html_answer)
+            if match:
+                uuid_ = match.group(1)
+                logging.debug("Заявка создана, uuid=%s", uuid_)
 
-        # Выводим информацию о каждой заявке
-        for request in requests_list:
-            logging.debug(
-                f"Заявка: Номер: {request.number}, День посещения: {request.visit_date}, Количество посетителей: {request.people_num}, "
-                f"Посетители: {request.people}, Подразделение: {request.unit}, Цель визита: {request.purpose}, Дата создания заявки: {request.creation_date}"
-            )
+                # Открываем страницу заявки
+                eu_handler.open_request_page(uuid_)
 
-        # Запрашиваем номер заявки для поиска
-        request_number = input("Введите номер заявки для поиска: ")
-        result_dto = eu_handler.find_request_by_number(request_number)
-
-        if result_dto:
-            # Выводим подробную информацию о заявке
-            logging.debug("Заявка успешно найдена:")
-            logging.debug(f"Номер: {result_dto.number}")
-            logging.debug(f"Статус: {result_dto.status}")
-            logging.debug(f"Дата создания заявки: {result_dto.creation_date}")
-            logging.debug(f"День посещения: {result_dto.visit_date}")
-            logging.debug(f"Корпуса: {result_dto.facility}")
-            logging.debug(f"Создатель заявки: {result_dto.creator}")
-            logging.debug(f"Цель визита: {result_dto.purpose}")
-            logging.debug(f"Отправлена на согласование: {result_dto.sent_for_approval}")
-            logging.debug(f"Заявку обработал: {result_dto.processed_by}")
-            logging.debug(f"Примечание: {result_dto.note}")
-
-            # Выводим информацию о посетителях
-            if result_dto.persons:
-                logging.debug("Посетители:")
-                for person in result_dto.persons:
-                    logging.debug(
-                        f"- {person.last_name} {person.first_name} {person.mid_name}, Телефон: {person.phone}"
-                    )
+                # Пример: ищем "Бурк"
+                s_list = eu_handler.search_visitors_by_api("Бурк")
+                if s_list:
+                    person_id = s_list[0].get('person_id')
+                    if person_id:
+                        added = eu_handler.add_visitor_by_id(uuid_, person_id)
+                        logging.debug(f"Посетитель добавлен? {added}")
+                    else:
+                        logging.warning("Нет person_id у первого результата.")
+                else:
+                    logging.warning("Пустой список подсказок.")
+            else:
+                logging.warning("Не нашли window.uuid_request в ответе.")
         else:
-            logging.warning("Заявка не найдена.")
+            logging.warning("Не удалось создать заявку.")
     else:
-        logging.warning("Не удалось авторизоваться. Проверьте логин и пароль.")
+        logging.warning("Не авторизовались. Проверьте логин/пароль.")
