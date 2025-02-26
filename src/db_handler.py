@@ -18,22 +18,41 @@ def ensure_user_exists(telegram_id: int):
     cur.close()
     conn.close()
 
-def create_pass_request_in_db(visit_date: str, corp: str, visitors: list, created_by: int) -> int:
+def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, visitors: list, status: str, created_by: int) -> int:
+    """
+    Сохраняет заявку в таблицу passes, используя данные с сайта:
+      - request_number: номер заявки (например, "94496")
+      - visit_date: дата посещения (строка, например, "28.02.2025")
+      - corp: выбранные корпуса (строка)
+      - visitors: список посетителей (список строк)
+      - status: статус заявки (например, "Одобрена")
+      - created_by: telegram_id пользователя
+    Возвращает id созданной записи.
+    """
     ensure_user_exists(created_by)
     conn = get_db_connection()
     cur = conn.cursor()
-    import random
-    request_number = random.randint(1000, 9999)
     cur.execute(
         "INSERT INTO passes (request_number, visit_date, corp, visitors, status, created_by) "
         "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id;",
-        (request_number, visit_date, corp, json.dumps(visitors), 'Создана', created_by)
+        (request_number, visit_date, corp, json.dumps(visitors), status, created_by)
     )
-    cur.fetchone()
+    db_id = cur.fetchone()[0]
     conn.commit()
     cur.close()
     conn.close()
-    return request_number
+    return db_id
+
+def update_pass_request_visitors(db_id: int, visitors: list):
+    """
+    Обновляет список посетителей для заявки с id = db_id.
+    """
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE passes SET visitors = %s WHERE id = %s", (json.dumps(visitors), db_id))
+    conn.commit()
+    cur.close()
+    conn.close()
 
 def get_user_requests_from_db(user_id: int):
     conn = get_db_connection()
@@ -57,7 +76,7 @@ def get_user_requests_from_db(user_id: int):
         })
     return requests
 
-def get_request_by_number_from_db(request_number: int, user_id: int):
+def get_request_by_number_from_db(request_number: str, user_id: int):
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
