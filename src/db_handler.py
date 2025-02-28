@@ -22,7 +22,7 @@ def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, v
     """
     Сохраняет заявку в таблицу passes, используя данные с сайта:
       - request_number: номер заявки (например, "94496")
-      - visit_date: дата посещения (строка, например, "28.02.2025")
+      - visit_date: дата посещения (например, "28.02.2025")
       - corp: выбранные корпуса (строка)
       - visitors: список посетителей (список строк)
       - status: статус заявки (например, "Одобрена")
@@ -58,8 +58,7 @@ def get_user_requests_from_db(user_id: int):
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
-        "SELECT request_number, visit_date, corp, visitors, status, created_at "
-        "FROM passes WHERE created_by = %s ORDER BY created_at DESC;",
+        "SELECT request_number, visit_date, corp, visitors, status FROM passes WHERE created_by = %s ORDER BY created_at DESC;",
         (user_id,)
     )
     rows = cur.fetchall()
@@ -80,8 +79,7 @@ def get_request_by_number_from_db(request_number: str, user_id: int):
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
-        "SELECT request_number, visit_date, corp, visitors, status, created_by, created_at "
-        "FROM passes WHERE request_number = %s AND created_by = %s;",
+        "SELECT request_number, visit_date, corp, visitors, status, created_by, created_at FROM passes WHERE request_number = %s AND created_by = %s;",
         (request_number, user_id)
     )
     row = cur.fetchone()

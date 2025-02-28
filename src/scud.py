@@ -36,11 +36,9 @@ class EUHandler:
         self.USER_AGENT = UserAgent().random
         self.headers = self.HEADERS.copy()
         self.headers["User-Agent"] = self.USER_AGENT
-
         self.session = requests.Session()
         self.session.verify = False
         self.session.headers = self.headers
-
         self.is_authorized = self.authorize()
 
     @staticmethod
@@ -60,10 +58,7 @@ class EUHandler:
                 execution_input = soup.find('input', {'name': 'execution'})
                 if execution_input:
                     payload["execution"] = execution_input["value"]
-                    response = self.session.post(
-                        'https://proxy.bmstu.ru:8443/cas/login',
-                        data=payload
-                    )
+                    response = self.session.post('https://proxy.bmstu.ru:8443/cas/login', data=payload)
                     auth_success = response.ok
                 else:
                     logging.warning('Ошибка авторизации: не найден элемент execution.')
@@ -132,10 +127,10 @@ class EUHandler:
                             for detail_row in details_rows:
                                 detail_columns = detail_row.find_all('td')
                                 if len(detail_columns) == 2:
-                                    key = detail_columns[0].text.strip()
-                                    value = detail_columns[1].text.strip()
+                                    key = detail_columns[0].get_text(strip=True)
+                                    value = detail_columns[1].get_text(strip=True)
                                     request_data[key] = value
-                            persons = []
+                            persons = []  # Дополнительно можно парсить посетителей
                             result_dto = ApplicationInfoDTO(
                                 number=request_data.get("№", ""),
                                 status=request_data.get("Статус заявки", ""),
@@ -203,11 +198,44 @@ class EUHandler:
             logging.warning("Ошибка при открытии страницы заявки: %s", e)
             return False
 
+    def search_visitors_by_api(self, partial_name: str) -> list[dict]:
+        url = f"https://eu.bmstu.ru/skud/api/visitors?term={partial_name}"
+        results = []
+        try:
+            resp = self.session.get(url)
+            if resp.ok:
+                data = resp.json()
+                for item in data:
+                    results.append(item)
+            else:
+                logging.warning("search_visitors_by_api: %s, %s", resp.status_code, resp.text)
+        except requests.RequestException as e:
+            logging.warning("Ошибка при автокомплите ФИО: %s", e)
+        return results
+
+    def add_visitor_by_id(self, request_uuid: str, visitor_id: str) -> bool:
+        payload = {
+            "uuid": request_uuid,
+            "person_id": visitor_id
+        }
+        try:
+            r = self.session.post("https://eu.bmstu.ru/skud/api/requests/addToVis", data=payload, timeout=10)
+            logging.debug("Ответ addToVis: %s", r.text)
+            if r.ok:
+                return True
+            else:
+                logging.warning("Ошибка добавления посетителя: %s %s", r.status_code, r.text)
+                return False
+        except requests.RequestException as e:
+            logging.warning("Ошибка при добавлении посетителя: %s", e)
+            return False
+
     def parse_request_details(self, html: str) -> dict:
         """
-        Извлекает номер заявки, статус и список посетителей из HTML.
-        Ожидается, что таблица с данными имеет класс "table table-striped",
-        а посетители располагаются в tbody с id "visitors_r".
+        Извлекает номер заявки, статус, ФИО (Пользователь), дату посещения, а также посетителей из HTML.
+        Для посетителей: если в строке tbody с id="visitors_r" есть не менее 4 ячеек,
+        ФИО формируется из 2-й, 3-й и 4-й ячеек (например: "Кузнецов Андрей Викторович").
+        Если ячеек меньше – объединяются все непустые ячейки.
         """
         details = {}
         soup = BeautifulSoup(html, "html.parser")
@@ -223,16 +251,27 @@ class EUHandler:
                         details["number"] = value
                     elif header == "Статус заявки":
                         details["status"] = value
+                    elif header == "Пользователь":
+                        details["user"] = value
+                    elif header == "День посещения":
+                        details["visit_date"] = value
         # Извлечение посетителей
         visitors = []
         visitors_tbody = soup.find("tbody", id="visitors_r")
         if visitors_tbody:
             for tr in visitors_tbody.find_all("tr"):
                 tds = tr.find_all("td")
-                # Собираем текст всех ячеек
-                visitor_text = " ".join(td.get_text(strip=True) for td in tds if td.get_text(strip=True))
-                if visitor_text:
-                    visitors.append(visitor_text)
+                if len(tds) >= 4:
+                    surname = tds[1].get_text(strip=True)
+                    firstname = tds[2].get_text(strip=True)
+                    patronymic = tds[3].get_text(strip=True)
+                    fio = " ".join([surname, firstname, patronymic]).strip()
+                    if fio:
+                        visitors.append(fio)
+                else:
+                    visitor_text = " ".join(td.get_text(strip=True) for td in tds if td.get_text(strip=True))
+                    if visitor_text:
+                        visitors.append(visitor_text)
         details["visitors"] = visitors
         return details
 
@@ -242,7 +281,6 @@ if __name__ == '__main__':
         logging.debug("Авторизация успешна.")
         success, html_answer = eu_handler.create_real_pass_request(datetime.date.today(), ["ГУК"])
         if success and html_answer:
-            # Пробуем найти uuid
             match = re.search(r'/skud/requests/uuid/([0-9a-f-]+)/ok', html_answer)
             if not match:
                 match = re.search(r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', html_answer)
