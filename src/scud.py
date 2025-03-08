@@ -1,3 +1,13 @@
+"""
+Scud.py
+
+Класс EUHandler для работы с системой заявок EU BMSTU.
+Реализованы методы авторизации, создания заявки, добавления и удаления посетителей,
+а также парсинга HTML-страницы с данными заявки.
+
+Все запросы осуществляются через библиотеку requests.
+"""
+
 import requests
 from bs4 import BeautifulSoup
 from fake_useragent import UserAgent
@@ -14,10 +24,15 @@ import re
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 logging.basicConfig(level=logging.DEBUG)
 
+# Ключи для парсинга таблицы заявок
 KEYS = ('number', 'status', 'visit_date', 'people_num', 'people', 'unit', 'purpose', 'creation_date')
 
+
 class EUHandler:
-    """Класс для работы с системой EU BMSTU."""
+    """
+    Класс для работы с системой EU BMSTU.
+    Реализует авторизацию, создание заявок, поиск и изменение данных заявки.
+    """
     HEADERS = {
         'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
         'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7'
@@ -32,7 +47,9 @@ class EUHandler:
     }
 
     def __init__(self):
-        """Инициализация сессии и авторизация."""
+        """
+        Инициализирует сессию и выполняет авторизацию.
+        """
         self.USER_AGENT = UserAgent().random
         self.headers = self.HEADERS.copy()
         self.headers["User-Agent"] = self.USER_AGENT
@@ -43,12 +60,21 @@ class EUHandler:
 
     @staticmethod
     def __loader(result: dict) -> ApplicationFromTableDTO:
-        """Преобразует словарь в объект DTO (для списка заявок)."""
+        """
+        Преобразует словарь в объект DTO (для списка заявок).
+
+        :param result: Словарь с данными заявки.
+        :return: Объект ApplicationFromTableDTO.
+        """
         retort = Retort()
         return retort.load(result, ApplicationFromTableDTO)
 
     def authorize(self) -> bool:
-        """Выполняет авторизацию в системе."""
+        """
+        Выполняет авторизацию в системе EU BMSTU.
+
+        :return: True, если авторизация успешна, иначе False.
+        """
         payload = self.PAYLOAD_TEMPLATE.copy()
         auth_success = False
         try:
@@ -69,7 +95,11 @@ class EUHandler:
         return auth_success
 
     def get_requests_list(self) -> List[ApplicationFromTableDTO]:
-        """Возвращает список заявок (страница /skud/requests/user/ok)."""
+        """
+        Возвращает список заявок (страница /skud/requests/user/ok).
+
+        :return: Список объектов ApplicationFromTableDTO.
+        """
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return []
@@ -90,12 +120,19 @@ class EUHandler:
                             }
                             logging.debug(request_data)
                             requests_list.append(self.__loader(request_data))
+            else:
+                logging.warning("Ошибка получения списка заявок: %s", response)
         except requests.RequestException as e:
             logging.warning('Ошибка получения списка заявок: %s', e)
         return requests_list
 
     def find_request_by_number(self, request_number: str) -> Optional[ApplicationInfoDTO]:
-        """Ищет заявку по её номеру на странице /skud/requests/user/ok."""
+        """
+        Ищет заявку по её номеру на странице /skud/requests/user/ok.
+
+        :param request_number: Номер заявки для поиска.
+        :return: Объект ApplicationInfoDTO, если заявка найдена, иначе None.
+        """
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return None
@@ -151,7 +188,10 @@ class EUHandler:
     def create_real_pass_request(self, visit_date: datetime.date, corps: List[str]) -> tuple[bool, Optional[str]]:
         """
         Создает заявку (имитирует нажатие "+заявку" и "Добавить пропуск").
-        Возвращает (успех, html_ответ).
+
+        :param visit_date: Дата посещения.
+        :param corps: Список корпусов.
+        :return: Кортеж (успех, html_ответ).
         """
         corp_map = {
             "ГУК": "226af5b4-e38a-441c-8c09-81b2ecf190d8",
@@ -188,7 +228,12 @@ class EUHandler:
         return False, None
 
     def open_request_page(self, request_uuid: str) -> bool:
-        """Открывает страницу заявки для загрузки cookies/данных."""
+        """
+        Открывает страницу заявки для загрузки cookies/данных.
+
+        :param request_uuid: Уникальный идентификатор заявки.
+        :return: True, если страница успешно открыта, иначе False.
+        """
         url = f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok"
         try:
             r = self.session.get(url)
@@ -199,6 +244,12 @@ class EUHandler:
             return False
 
     def search_visitors_by_api(self, partial_name: str) -> list[dict]:
+        """
+        Возвращает список посетителей по автокомплиту.
+
+        :param partial_name: Часть имени посетителя.
+        :return: Список словарей с данными посетителей.
+        """
         url = f"https://eu.bmstu.ru/skud/api/visitors?term={partial_name}"
         results = []
         try:
@@ -214,6 +265,13 @@ class EUHandler:
         return results
 
     def add_visitor_by_id(self, request_uuid: str, visitor_id: str) -> bool:
+        """
+        Добавляет посетителя в заявку по POST-запросу.
+
+        :param request_uuid: Уникальный идентификатор заявки.
+        :param visitor_id: Идентификатор посетителя.
+        :return: True, если посетитель успешно добавлен, иначе False.
+        """
         payload = {
             "uuid": request_uuid,
             "person_id": visitor_id
@@ -230,12 +288,80 @@ class EUHandler:
             logging.warning("Ошибка при добавлении посетителя: %s", e)
             return False
 
+    def delete_visitor(self, request_uuid: str, person_id: str) -> bool:
+        """
+        Удаляет посетителя из заявки.
+        Формирует URL по шаблону /skud/requests/{request_uuid}/deleteVisitor и отправляет
+        POST-запрос с параметром person_id_to_del.
+
+        :param request_uuid: Уникальный идентификатор заявки.
+        :param person_id: Идентификатор посетителя, которого необходимо удалить.
+        :return: True, если запрос выполнен успешно, иначе False.
+        """
+        url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/deleteVisitor"
+        payload = {"person_id_to_del": person_id}
+        try:
+            r = self.session.post(url, data=payload, timeout=10)
+            logging.debug("Ответ deleteVisitor: %s", r.text)
+            return r.ok
+        except requests.RequestException as e:
+            logging.warning("Ошибка при удалении посетителя: %s", e)
+            return False
+
+    def create_visitor(self, lastname: str, firstname: str, middlename: str) -> bool:
+        """
+        Создает нового посетителя, используя фиксированный номер телефона.
+        Email и организация остаются пустыми.
+
+        :param lastname: Фамилия
+        :param firstname: Имя
+        :param middlename: Отчество (опционально)
+        :return: True, если посетитель создан, иначе False.
+        """
+        payload = {
+            "phone": "+7 (499) 263-69-55",
+            "lastname": lastname,
+            "firstname": firstname,
+            "middlename": middlename,
+            "email": "",
+            "organization": "",
+            "sub": "Добавить посетителя"
+        }
+        try:
+            r = self.session.post("https://eu.bmstu.ru/skud/visitors/addOnly", data=payload, timeout=10)
+            logging.debug("Ответ create_visitor: %s", r.text)
+            return r.ok
+        except requests.RequestException as e:
+            logging.warning("Ошибка при создании посетителя: %s", e)
+            return False
+
+    def submit_request(self, request_uuid: str) -> bool:
+        """
+        Отправляет заявку на согласование.
+
+        :param request_uuid: Уникальный идентификатор заявки.
+        :return: True, если запрос выполнен успешно, иначе False.
+        """
+        url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/send-sb"
+        payload = {"uuid": request_uuid}
+        try:
+            r = self.session.post(url, data=payload, timeout=10)
+            logging.debug("Ответ submit_request: %s", r.text)
+            return r.ok
+        except requests.RequestException as e:
+            logging.warning("Ошибка при отправке заявки на согласование: %s", e)
+            return False
+
     def parse_request_details(self, html: str) -> dict:
         """
-        Извлекает номер заявки, статус, ФИО (Пользователь), дату посещения, а также посетителей из HTML.
-        Для посетителей: если в строке tbody с id="visitors_r" есть не менее 4 ячеек,
+        Извлекает номер заявки, статус, ФИО (Пользователь), дату посещения,
+        а также посетителей из HTML.
+
+        Для посетителей: если в tbody с id="visitors_r" есть не менее 4 ячеек,
         ФИО формируется из 2-й, 3-й и 4-й ячеек (например: "Кузнецов Андрей Викторович").
-        Если ячеек меньше – объединяются все непустые ячейки.
+
+        :param html: HTML-страница с деталями заявки.
+        :return: Словарь с данными заявки.
         """
         details = {}
         soup = BeautifulSoup(html, "html.parser")
@@ -255,7 +381,6 @@ class EUHandler:
                         details["user"] = value
                     elif header == "День посещения":
                         details["visit_date"] = value
-        # Извлечение посетителей
         visitors = []
         visitors_tbody = soup.find("tbody", id="visitors_r")
         if visitors_tbody:
@@ -275,7 +400,9 @@ class EUHandler:
         details["visitors"] = visitors
         return details
 
+
 if __name__ == '__main__':
+    # Тестовый запуск для проверки работы методов
     eu_handler = EUHandler()
     if eu_handler.is_authorized:
         logging.debug("Авторизация успешна.")
