@@ -3,7 +3,7 @@ Scud.py
 
 Класс EUHandler для работы с системой заявок EU BMSTU.
 Реализованы методы авторизации, создания заявки, добавления и удаления посетителей,
-а также парсинга HTML-страницы с данными заявки.
+удаления заявки, а также парсинга HTML-страницы с данными заявки.
 
 Все запросы осуществляются через библиотеку requests.
 """
@@ -31,7 +31,7 @@ KEYS = ('number', 'status', 'visit_date', 'people_num', 'people', 'unit', 'purpo
 class EUHandler:
     """
     Класс для работы с системой EU BMSTU.
-    Реализует авторизацию, создание заявок, поиск и изменение данных заявки.
+    Реализует авторизацию, создание заявок, поиск, изменение и удаление данных заявки.
     """
     HEADERS = {
         'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
@@ -313,9 +313,9 @@ class EUHandler:
         Создает нового посетителя, используя фиксированный номер телефона.
         Email и организация остаются пустыми.
 
-        :param lastname: Фамилия
-        :param firstname: Имя
-        :param middlename: Отчество (опционально)
+        :param lastname: Фамилия.
+        :param firstname: Имя.
+        :param middlename: Отчество (опционально).
         :return: True, если посетитель создан, иначе False.
         """
         payload = {
@@ -350,6 +350,25 @@ class EUHandler:
             return r.ok
         except requests.RequestException as e:
             logging.warning("Ошибка при отправке заявки на согласование: %s", e)
+            return False
+
+    def delete_request(self, request_uuid: str) -> bool:
+        """
+        Удаляет заявку.
+        Формирует URL по шаблону /skud/requests/{request_uuid}/delete и отправляет POST-запрос
+        с параметрами: action=delete, uuid=request_uuid.
+
+        :param request_uuid: Уникальный идентификатор заявки.
+        :return: True, если заявка удалена успешно, иначе False.
+        """
+        url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/delete"
+        payload = {"action": "delete", "uuid": request_uuid}
+        try:
+            r = self.session.post(url, data=payload, timeout=10)
+            logging.debug("Ответ delete_request: %s", r.text)
+            return r.ok
+        except requests.RequestException as e:
+            logging.warning("Ошибка при удалении заявки: %s", e)
             return False
 
     def parse_request_details(self, html: str) -> dict:

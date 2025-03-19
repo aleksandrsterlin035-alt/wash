@@ -4,12 +4,12 @@ Bot.py
 Telegram-бот для работы с системой заявок.
 Функционал:
 - Создание заявки (выбор даты, корпусов)
-- Добавление/удаление посетителей
+- Добавление/удаление посетителей (с отображением полного ФИО, полученного из автокомплита)
 - Отправка заявки на согласование
+- Удаление заявки до отправки
 - Просмотр данных заявки
 
-Обратите внимание, что для работы с базой данных используются функции из db_handler,
-которые здесь закомментированы.
+Для работы с базой данных используются функции из db_handler.
 """
 
 import os
@@ -23,7 +23,7 @@ from telegram.ext import (
     CallbackQueryHandler, MessageHandler, filters
 )
 from scud import EUHandler
-# import db_handler
+import db_handler
 
 # Токен бота
 BOT_TOKEN = os.environ.get('BOT_TOKEN', '8046096739:AAGUjDwG--6NyABq0sTqb35K1kYky53GLOU')
@@ -62,10 +62,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     Инициализирует сессию и выводит главное меню.
     """
     user_id = update.effective_user.id
-    if user_id not in ALLOWED_USER_IDS:
+    if not has_access(user_id):
         await update.message.reply_text(f"Нет прав. Ваш ID: {user_id}")
         return
-    # Сбрасываем предыдущие данные пользователя
     user_data.pop(user_id, None)
     keyboard = [
         [InlineKeyboardButton("Создать заявку", callback_data="start_request")],
@@ -88,12 +87,10 @@ async def start_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
-    # Инициализируем данные пользователя
     user_data[user_id] = {}
     # Обнуляем сопоставление посетителей (ФИО -> person_id)
     user_data[user_id]['visitor_mapping'] = {}
     today = date.today()
-    # Формируем список дат для ближайшей недели, исключая воскресенье
     dates = [
         (today + timedelta(days=i)).strftime("%Y-%m-%d")
         for i in range(7) if (today + timedelta(days=i)).weekday() != 6
@@ -110,7 +107,6 @@ async def pick_date(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
-    # Извлекаем дату из callback_data
     date_str = query.data.split(":")[1]
     user_data[user_id]['visit_date'] = date_str
     user_data[user_id]['corps'] = []
@@ -153,7 +149,7 @@ async def toggle_corp(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
-    Завершает выбор корпусов, создает заявку и переходит к дальнейшим действиям.
+    Завершает выбор корпусов, создает заявку, сохраняет её в БД и переходит к дальнейшим действиям.
     """
     query = update.callback_query
     await query.answer()
@@ -174,7 +170,7 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("Ошибка при создании заявки!")
         return
 
-    # Ищем uuid заявки в ответе
+    # Извлекаем uuid заявки из HTML-ответа
     match = re.search(r'/skud/requests/uuid/([0-9a-f-]+)/ok', html_answer)
     if not match:
         match = re.search(r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', html_answer)
@@ -184,17 +180,31 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
     request_uuid = match.group(1)
     data['request_uuid'] = request_uuid
     eu_handler.open_request_page(request_uuid)
-    # Парсим детали заявки
     details = eu_handler.parse_request_details(html_answer)
     if "number" not in details or "status" not in details or "visit_date" not in details:
         await query.edit_message_text("Не удалось извлечь номер, статус или дату заявки.")
         return
 
-    # Если ранее были добавлены посетители, они сохраняются в visitor_mapping
-    # Предлагаем дальнейшие действия
+    # Сохраняем заявку в БД
+    try:
+        db_id = db_handler.create_pass_request_in_db(
+            details["number"],
+            details["visit_date"],
+            ", ".join(corps),
+            details.get("visitors", []),
+            details["status"],
+            user_id
+        )
+    except Exception as e:
+        logging.error("Ошибка сохранения заявки в БД: %s", e)
+        await query.edit_message_text("Ошибка сохранения заявки в базе данных.")
+        return
+    data['db_request_id'] = db_id
+    # Изначально список посетителей может быть пустым
+    data['visitors'] = details.get("visitors", [])
     keyboard = [
         [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
-        [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")],
+        [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")]
     ]
     await query.edit_message_text("Заявка создана. Выберите дальнейшее действие:",
                                   reply_markup=InlineKeyboardMarkup(keyboard))
@@ -233,14 +243,13 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         suggestions = eu_handler.search_visitors_by_api(text)
         logging.debug(f"Подсказки: {suggestions}")
         if not suggestions:
-            # Если посетитель не найден, предлагаем создать нового
             user_data[user_id]['state'] = 'create_new_visitor'
             await update.message.reply_text(
                 "Посетитель не найден. Введите ФИО нового посетителя (фамилия имя отчество):",
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Назад к созданию заявки", callback_data="show_request_details")]])
             )
             return
-        # Берем первую подсказку
+        # Берем первую подсказку и используем поле "label" как полное ФИО
         visitor_id = suggestions[0].get("person_id")
         visitor_label = suggestions[0].get("label", "Неизвестный")
         if not visitor_id:
@@ -250,22 +259,22 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if ok:
             # Сохраняем сопоставление ФИО -> person_id
             user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
-            updated_html = eu_handler.session.get(f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok").text
-            updated_details = eu_handler.parse_request_details(updated_html)
-            updated_visitors = updated_details.get("visitors", [])
-            user_data[user_id]['visitors'] = updated_visitors
-            # Здесь можно вызвать функцию обновления в БД (если требуется)
+            # Формируем список посетителей на основе mapping
+            visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
+            user_data[user_id]['visitors'] = visitor_list
+            db_id = user_data[user_id].get('db_request_id')
+            if db_id:
+                db_handler.update_pass_request_visitors(db_id, visitor_list)
             keyboard = [
                 [InlineKeyboardButton("Добавить ещё", callback_data="add_visitor_autocomplete")],
                 [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")],
                 [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
             ]
-            await update.message.reply_text("Посетитель добавлен! Хотите добавить ещё?",
+            await update.message.reply_text(f"Посетитель {visitor_label} добавлен! Хотите добавить ещё?",
                                             reply_markup=InlineKeyboardMarkup(keyboard))
         else:
             await update.message.reply_text("Ошибка добавления посетителя!")
     elif state == 'create_new_visitor':
-        # Проверка формата ввода ФИО
         parts = text.split()
         if len(parts) < 2:
             await update.message.reply_text(
@@ -278,7 +287,6 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         middlename = parts[2] if len(parts) >= 3 else ""
         ok = eu_handler.create_visitor(lastname, firstname, middlename)
         if ok:
-            # После создания, ищем нового посетителя для получения person_id
             suggestions = eu_handler.search_visitors_by_api(lastname)
             if suggestions:
                 visitor_id = suggestions[0].get("person_id")
@@ -290,17 +298,18 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 add_ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
                 if add_ok:
                     user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
-                    updated_html = eu_handler.session.get(f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok").text
-                    updated_details = eu_handler.parse_request_details(updated_html)
-                    updated_visitors = updated_details.get("visitors", [])
-                    user_data[user_id]['visitors'] = updated_visitors
-                    # Можно вызвать функцию обновления БД здесь
+                    # Обновляем список посетителей из mapping
+                    visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
+                    user_data[user_id]['visitors'] = visitor_list
+                    db_id = user_data[user_id].get('db_request_id')
+                    if db_id:
+                        db_handler.update_pass_request_visitors(db_id, visitor_list)
                     keyboard = [
                         [InlineKeyboardButton("Добавить ещё", callback_data="add_visitor_autocomplete")],
                         [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")],
                         [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
                     ]
-                    await update.message.reply_text("Новый посетитель создан и добавлен!",
+                    await update.message.reply_text(f"Новый посетитель {visitor_label} создан и добавлен!",
                                                     reply_markup=InlineKeyboardMarkup(keyboard))
                 else:
                     await update.message.reply_text("Ошибка добавления нового посетителя в заявку!")
@@ -345,32 +354,37 @@ async def submit_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def show_my_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
-    Извлекает заявки пользователя из базы данных и выводит краткую информацию.
-    (Закомментирован вызов db_handler)
+    Извлекает заявки пользователя из БД и выводит краткую информацию.
     """
     user_id = update.effective_chat.id
-    # Пример работы с db_handler:
-    """
-    requests_list = db_handler.get_user_requests_from_db(user_id)
+    try:
+        requests_list = db_handler.get_user_requests_from_db(user_id)
+    except Exception as e:
+        logging.error("Ошибка получения заявок из БД: %s", e)
+        await update.callback_query.edit_message_text("Ошибка получения заявок из базы данных.")
+        return
+
     if not requests_list:
         text = "У вас нет заявок."
     else:
         lines = []
         for r in requests_list:
             try:
-                visitors = json.loads(r['visitors']) if r['visitors'] else []
+                # Если поле visitors уже является списком, используем его
+                if isinstance(r['visitors'], list):
+                    visitors = r['visitors']
+                else:
+                    visitors = json.loads(r['visitors']) if r['visitors'] else []
             except Exception:
                 visitors = []
-            line = (f"№{r['number']} | {r['status']} | {r['date']} | Посетители: "
+            line = (f"№{r['number']} | {r['date']} | Посетители: "
                     f"{', '.join(visitors) if visitors else 'нет'}")
             lines.append(line)
         text = "\n".join(lines)
     await update.callback_query.edit_message_text(
         text,
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Назад", callback_data="go_back")]])
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Главное меню", callback_data="go_back")]])
     )
-    """
-    await update.callback_query.edit_message_text("Функционал просмотра заявок не реализован.")
 
 
 async def find_request_by_number(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -431,6 +445,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
     - Отправить на согласование
     - Добавить ещё посетителя
     - Удалить посетителя
+    - Удалить заявку
     - Главное меню
     """
     query = update.callback_query
@@ -452,6 +467,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
         [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")],
         [InlineKeyboardButton("Добавить ещё посетителя", callback_data="add_visitor_autocomplete")],
         [InlineKeyboardButton("Удалить посетителя", callback_data="delete_visitor_menu")],
+        [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
         [InlineKeyboardButton("Главное меню", callback_data="go_back")]
     ]
     await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
@@ -497,15 +513,15 @@ async def delete_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE):
     person_id = query.data.split(":")[1]
     ok = eu_handler.delete_visitor(request_uuid, person_id)
     if ok:
-        # Обновляем mapping, удаляя запись для удаляемого посетителя
         mapping = user_data[user_id].get("visitor_mapping", {})
         for fio, pid in list(mapping.items()):
             if pid == person_id:
                 del mapping[fio]
-        updated_html = eu_handler.session.get(f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok").text
-        updated_details = eu_handler.parse_request_details(updated_html)
-        data['visitors'] = updated_details.get("visitors", [])
-        # Здесь можно вызвать обновление БД (если используется)
+        visitor_list = list(mapping.keys())
+        data['visitors'] = visitor_list
+        db_id = data.get('db_request_id')
+        if db_id:
+            db_handler.update_pass_request_visitors(db_id, visitor_list)
         await query.edit_message_text("Посетитель удалён.",
                                       reply_markup=InlineKeyboardMarkup([
                                           [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")],
@@ -513,6 +529,34 @@ async def delete_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                       ]))
     else:
         await query.edit_message_text("Ошибка удаления посетителя.",
+                                      reply_markup=InlineKeyboardMarkup([
+                                          [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")],
+                                          [InlineKeyboardButton("Главное меню", callback_data="go_back")]
+                                      ]))
+
+
+async def delete_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """
+    Удаляет заявку до отправки на согласование.
+    Вызывает метод delete_request класса EUHandler.
+    После успешного удаления возвращает пользователя в главное меню.
+    """
+    query = update.callback_query
+    await query.answer()
+    user_id = query.from_user.id
+    request_uuid = user_data[user_id].get('request_uuid')
+    if not request_uuid:
+        await query.edit_message_text("Заявка не найдена.")
+        return
+    ok = eu_handler.delete_request(request_uuid)
+    if ok:
+        await query.edit_message_text("Заявка удалена.",
+                                      reply_markup=InlineKeyboardMarkup([
+                                          [InlineKeyboardButton("Главное меню", callback_data="go_back")]
+                                      ]))
+        user_data[user_id] = {}
+    else:
+        await query.edit_message_text("Ошибка при удалении заявки.",
                                       reply_markup=InlineKeyboardMarkup([
                                           [InlineKeyboardButton("К данным по заявке", callback_data="show_request_details")],
                                           [InlineKeyboardButton("Главное меню", callback_data="go_back")]
@@ -547,6 +591,7 @@ def main():
     application.add_handler(CallbackQueryHandler(show_request_details, pattern="^show_request_details$"))
     application.add_handler(CallbackQueryHandler(delete_visitor_menu, pattern="^delete_visitor_menu$"))
     application.add_handler(CallbackQueryHandler(delete_visitor, pattern="^delete_visitor:"))
+    application.add_handler(CallbackQueryHandler(delete_request, pattern="^delete_request$"))
     application.add_handler(CallbackQueryHandler(go_back, pattern="^go_back$"))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_input))
     application.run_polling(drop_pending_updates=True)
