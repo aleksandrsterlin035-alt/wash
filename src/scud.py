@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Scud.py.
 Класс EUHandler для работы с системой заявок EU BMSTU.
@@ -26,11 +27,9 @@ from fake_useragent import UserAgent
 
 from DTO import ApplicationFromTableDTO, ApplicationInfoDTO, PersonDTO
 
-# Отключение предупреждений по SSL
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 logging.basicConfig(level=logging.DEBUG)
 
-# Ключи для парсинга таблицы заявок
 KEYS = ("number", "status", "visit_date", "people_num", "people", "unit", "purpose", "creation_date")
 
 
@@ -64,16 +63,12 @@ class EUHandler:
 
     @staticmethod
     def __loader(result: dict) -> ApplicationFromTableDTO:
-        """
-        Преобразует словарь в объект DTO.
-        """
+        """Преобразует словарь в объект DTO."""
         retort = Retort()
         return retort.load(result, ApplicationFromTableDTO)
 
     def authorize(self) -> bool:
-        """
-        Выполняет авторизацию в системе EU BMSTU.
-        """
+        """Выполняет авторизацию в системе EU BMSTU."""
         payload = self.PAYLOAD_TEMPLATE.copy()
         auth_success = False
         try:
@@ -94,9 +89,7 @@ class EUHandler:
         return auth_success
 
     def get_requests_list(self) -> List[ApplicationFromTableDTO]:
-        """
-        Извлекает список заявок пользователя.
-        """
+        """Извлекает список заявок пользователя."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return []
@@ -161,7 +154,24 @@ class EUHandler:
                                     key = detail_columns[0].get_text(strip=True)
                                     value = detail_columns[1].get_text(strip=True)
                                     request_data[key] = value
-                            persons = []
+                            # Парсим посетителей из таблицы с id="visitors_r"
+                            visitors = []
+                            visitors_tbody = details_soup.find("tbody", id="visitors_r")
+                            if visitors_tbody:
+                                for tr in visitors_tbody.find_all("tr"):
+                                    tds = tr.find_all("td")
+                                    if len(tds) >= 4:
+                                        surname = tds[1].get_text(strip=True)
+                                        firstname = tds[2].get_text(strip=True)
+                                        patronymic = tds[3].get_text(strip=True)
+                                        fio = " ".join([surname, firstname, patronymic]).strip()
+                                        if fio:
+                                            visitors.append(fio)
+                                    else:
+                                        visitor_text = " ".join(
+                                            td.get_text(strip=True) for td in tds if td.get_text(strip=True))
+                                        if visitor_text:
+                                            visitors.append(visitor_text)
                             result_dto = ApplicationInfoDTO(
                                 number=request_data.get("№", ""),
                                 status=request_data.get("Статус заявки", ""),
@@ -169,7 +179,7 @@ class EUHandler:
                                 facility=request_data.get("Корпуса", ""),
                                 creation_date=request_data.get("Дата создания", ""),
                                 creator=request_data.get("Пользователь", ""),
-                                persons=persons,
+                                persons=visitors,
                                 purpose=request_data.get("Цель визита", ""),
                                 sent_for_approval=request_data.get("Время отправки на согласование", ""),
                                 processed_by=request_data.get("Заявку обработал", ""),
@@ -181,16 +191,16 @@ class EUHandler:
 
     def create_real_pass_request(self, admit_start: datetime.date, corps: List[str]) -> tuple[bool, Optional[str]]:
         """
-        Создает заявку путём отправки POST-запроса с данными формы.
+        Создает заявку, отправляя POST-запрос с данными формы.
 
-        :param admit_start: Дата посещения (в формате date).
+        :param admit_start: Дата посещения.
         :param corps: Список UUID выбранных корпусов.
         :return: Кортеж (успех, html-ответ).
         """
         payload = {
             "filial_uuid": "8c1b7bb8-e690-11db-89c3-000cf1a7cbf0",
             "admit_start": admit_start.strftime("%Y-%m-%d"),
-            "admit_end": admit_start.strftime("%Y-%m-%d"),  # окончание в тот же день
+            "admit_end": admit_start.strftime("%Y-%m-%d"),
             "purpose": "участие в совещании",
             "org_name": 'Региональный учебно-научный центр "Безопасность"',
             "person_info": "",
@@ -204,7 +214,6 @@ class EUHandler:
         if corps:
             payload["corps[]"] = corps
 
-        # Добавляем заголовок Referer, имитируя запрос из браузера
         self.session.headers["Referer"] = "https://eu.bmstu.ru/skud/requests/user/ok"
         try:
             response = self.session.post("https://eu.bmstu.ru/skud/requests/addOnly", data=payload)
@@ -218,7 +227,7 @@ class EUHandler:
 
     def open_request_page(self, request_uuid: str) -> bool:
         """
-        Открывает страницу созданной заявки (для корректной работы cookies).
+        Открывает страницу заявки для корректной работы cookies.
         """
         url = f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok"
         try:
@@ -233,7 +242,7 @@ class EUHandler:
         """
         Выполняет поиск посетителей по автокомплиту.
 
-        :param partial_name: Часть имени или фамилии.
+        :param partial_name: Часть ФИО.
         :return: Список словарей с данными посетителей.
         """
         url = f"https://eu.bmstu.ru/skud/api/visitors?term={partial_name}"
@@ -336,8 +345,10 @@ class EUHandler:
     def parse_request_details(self, html: str) -> dict:
         """
         Извлекает данные заявки из HTML-страницы.
-
-        Возвращает словарь с полями: number, status, visit_date, user, visitors.
+        Возвращает словарь с полями:
+          number, status, visit_date, creation_date, facility, purpose,
+          sent_for_approval, processed_by, note, visitors.
+        Для посетителей формируется список ФИО.
         """
         details = {}
         soup = BeautifulSoup(html, "html.parser")
@@ -355,8 +366,18 @@ class EUHandler:
                         details["status"] = value
                     elif header == "День посещения":
                         details["visit_date"] = value
-                    elif header == "Пользователь":
-                        details["user"] = value
+                    elif header == "Дата создания":
+                        details["creation_date"] = value
+                    elif header == "Корпуса":
+                        details["facility"] = value
+                    elif header == "Цель визита":
+                        details["purpose"] = value
+                    elif header == "Время отправки на согласование":
+                        details["sent_for_approval"] = value
+                    elif header == "Заявку обработал":
+                        details["processed_by"] = value
+                    elif header == "Примечание":
+                        details["note"] = value
         visitors = []
         visitors_tbody = soup.find("tbody", id="visitors_r")
         if visitors_tbody:

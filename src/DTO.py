@@ -9,7 +9,6 @@ class PersonDTO:
     first_name: str  # Имя
     mid_name: str  # Отчество
     last_name: str  # Фамилия
-    phone: str  # Телефон
 
 
 @dataclass

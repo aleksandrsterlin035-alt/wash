@@ -17,8 +17,9 @@ CREATE TABLE IF NOT EXISTS passes (
     request_number INTEGER UNIQUE NOT NULL,
     visit_date DATE NOT NULL,
     corp TEXT NOT NULL,
-    visitors JSONB NOT NULL,
+    visitors TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Создана',
+    purpose TEXT,
     created_by BIGINT NOT NULL REFERENCES users(telegram_id),
     created_at TIMESTAMP DEFAULT NOW()
 );
@@ -28,13 +29,10 @@ def create_tables():
     try:
         conn = psycopg2.connect(DATABASE_URL)
         cur = conn.cursor()
-
         cur.execute(CREATE_USERS_TABLE)
         cur.execute(CREATE_PASSES_TABLE)
-
         conn.commit()
         print("Таблицы успешно созданы или уже существуют.")
-
         cur.close()
         conn.close()
     except Exception as e:
