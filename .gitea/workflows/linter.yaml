@@ -25,7 +25,6 @@ jobs:
           name: reports
           path: ./bandit_report.txt
           retention-days: 14
-      
 
   ruff_linter:
     runs-on: ubuntu-latest
