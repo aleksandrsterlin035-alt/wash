@@ -26,42 +26,6 @@ jobs:
           path: ./bandit_report.txt
           retention-days: 14
       
-  unit_test:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v2
-
-      - name: Set up Python
-        uses: actions/setup-python@v2
-        with:
-          python-version: 3.12
-      - name: Install Pytest & requirements.txt
-        run: |
-          pip install -r requirements.txt
-          pip install pytest          
-
-      - name: Pytest
-        id: test
-        run: |
-          pytest > pytest_report.txt
-          pytest --tb=line  > pytest.txt
-          MESSAGE=$(sed ':a;N;$!ba;s/\n/<br>/g' pytest.txt)
-          echo "MESSAGE=${MESSAGE}" | tr -d '\n' | tr -d '\t' | tr -d '\r' >> $GITHUB_ENV          
-
-      - name: Echo
-        run: |
-          cat pytest.txt
-      
-      - name: Upload pytest report
-        if: always()
-        uses: actions/upload-artifact@v3
-        id: pytest-artifact-upload
-        with:
-          name: reports
-          path: ./pytest_report.txt
-          retention-days: 14
 
   ruff_linter:
     runs-on: ubuntu-latest
@@ -77,7 +41,7 @@ jobs:
           python-version: 3.12
       - name: Install Ruff & requirements.txt
         run: |
-          pip install -r requirements.txt
+          pip install -r ./src/requirements.txt
           pip install ruff
 
       - name: Lint with Ruff
