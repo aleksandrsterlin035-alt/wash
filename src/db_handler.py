@@ -4,11 +4,9 @@ from datetime import datetime
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-
 def get_db_connection():
     """Возвращает подключение к базе данных."""
     return psycopg2.connect(DATABASE_URL)
-
 
 def ensure_user_exists(telegram_id: int):
     """Создает запись пользователя, если её нет."""
@@ -21,7 +19,6 @@ def ensure_user_exists(telegram_id: int):
     conn.commit()
     cur.close()
     conn.close()
-
 
 def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, visitors: str, status: str,
                               purpose: str, created_by: int) -> int:
@@ -54,7 +51,6 @@ def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, v
     conn.close()
     return db_id
 
-
 def update_pass_request_visitors(db_id: int, visitors: str):
     """
     Обновляет список посетителей для заявки с заданным ID.
@@ -66,7 +62,6 @@ def update_pass_request_visitors(db_id: int, visitors: str):
     conn.commit()
     cur.close()
     conn.close()
-
 
 def get_user_requests_from_db(user_id: int):
     """
@@ -88,13 +83,12 @@ def get_user_requests_from_db(user_id: int):
             'number': r[0],
             'date': r[1].strftime('%d.%m.%Y'),
             'corp': r[2],
-            'visitors': r[3],  # уже многострочная строка с переносами
+            'visitors': r[3],
             'status': r[4],
             'purpose': r[5],
             'created_at': r[6].strftime('%d.%m.%Y %H:%M')
         })
     return requests
-
 
 def get_request_by_number_from_db(request_number: str, user_id: int):
     """
@@ -122,11 +116,9 @@ def get_request_by_number_from_db(request_number: str, user_id: int):
         }
     return None
 
-
 def delete_pass_request_by_number(request_number: str, created_by: int):
     """
     Удаляет заявку из таблицы passes по номеру и создателю.
-    Если request_number равен None, можно реализовать удаление по другим критериям.
     """
     conn = get_db_connection()
     cur = conn.cursor()

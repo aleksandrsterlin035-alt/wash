@@ -6,6 +6,7 @@ Scud.py.
 Реализованы методы:
 - Авторизации
 - Создания заявки
+- Редактирования заявки
 - Добавления и удаления посетителей
 - Удаления заявки
 - Парсинга HTML-страницы с данными заявки
@@ -36,7 +37,7 @@ KEYS = ("number", "status", "visit_date", "people_num", "people", "unit", "purpo
 class EUHandler:
     """
     Класс для работы с системой заявок EU BMSTU.
-    Выполняет авторизацию, создание заявок, поиск, изменение и удаление данных заявки.
+    Выполняет авторизацию, создание, редактирование заявок, поиск, изменение и удаление данных заявки.
     """
     HEADERS = {
         "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
@@ -154,7 +155,6 @@ class EUHandler:
                                     key = detail_columns[0].get_text(strip=True)
                                     value = detail_columns[1].get_text(strip=True)
                                     request_data[key] = value
-                            # Парсим посетителей из таблицы с id="visitors_r"
                             visitors = []
                             visitors_tbody = details_soup.find("tbody", id="visitors_r")
                             if visitors_tbody:
@@ -225,6 +225,41 @@ class EUHandler:
             logging.warning("Ошибка при создании заявки: %s", e)
         return False, None
 
+    def edit_request(self, request_uuid: str, admit_start: str, purpose: str, org_name: str, person_info: str,
+                     corps: List[str]) -> bool:
+        """
+        Редактирует заявку, отправляя POST-запрос с новыми данными.
+
+        :param request_uuid: UUID заявки.
+        :param admit_start: Новая дата посещения (в формате YYYY-MM-DD).
+        :param purpose: Новая цель визита.
+        :param org_name: Новое подразделение для посещения.
+        :param person_info: Дополнительная информация (если нужна).
+        :param corps: Список UUID выбранных корпусов.
+        :return: True если запрос успешен, иначе False.
+        """
+        payload = {
+            "filial_uuid": "8c1b7bb8-e690-11db-89c3-000cf1a7cbf0",
+            "admit_start": admit_start,
+            "purpose": purpose,
+            "org_name": org_name,
+            "person_info": person_info,
+            "ones": "true",
+            "org_id": "",
+            "org_path": "",
+            "sub": "Сохранить заявку"
+        }
+        if corps:
+            payload["corps[]"] = corps
+        url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/edit"
+        try:
+            r = self.session.post(url, data=payload, timeout=10)
+            logging.debug("Ответ edit_request: %s", r.text)
+            return r.ok
+        except requests.RequestException as e:
+            logging.warning("Ошибка при редактировании заявки: %s", e)
+            return False
+
     def open_request_page(self, request_uuid: str) -> bool:
         """
         Открывает страницу заявки для корректной работы cookies.
@@ -238,7 +273,7 @@ class EUHandler:
             logging.warning("Ошибка при открытии страницы заявки: %s", e)
             return False
 
-    def search_visitors_by_api(self, partial_name: str) -> list[dict]:
+    def search_visitors_by_api(self, partial_name: str) -> List[dict]:
         """
         Выполняет поиск посетителей по автокомплиту.
 
@@ -345,9 +380,8 @@ class EUHandler:
     def parse_request_details(self, html: str) -> dict:
         """
         Извлекает данные заявки из HTML-страницы.
-        Возвращает словарь с полями:
-          number, status, visit_date, creation_date, facility, purpose,
-          sent_for_approval, processed_by, note, visitors.
+        Возвращает словарь с полями: number, status, visit_date, creation_date, facility, purpose,
+        sent_for_approval, processed_by, note, visitors.
         Для посетителей формируется список ФИО.
         """
         details = {}
@@ -402,7 +436,8 @@ if __name__ == "__main__":
     eu_handler = EUHandler()
     if eu_handler.is_authorized:
         logging.debug("Авторизация успешна.")
-        success, html_answer = eu_handler.create_real_pass_request(datetime.date.today(), ["226af5b4-e38a-441c-8c09-81b2ecf190d8"])
+        success, html_answer = eu_handler.create_real_pass_request(datetime.date.today(),
+                                                                   ["226af5b4-e38a-441c-8c09-81b2ecf190d8"])
         if success and html_answer:
             match = re.search(r"/skud/requests/uuid/([0-9a-f-]+)/ok", html_answer)
             if not match:
