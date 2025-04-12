@@ -1,5 +1,6 @@
 import os
 import psycopg2
+import json
 from datetime import datetime
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -22,20 +23,7 @@ def ensure_user_exists(telegram_id: int):
 
 def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, visitors: str, status: str,
                               purpose: str, created_by: int) -> int:
-    """
-    Сохраняет заявку в таблицу passes.
-
-    Сохраняемые поля:
-      - request_number: Номер заявки
-      - visit_date: Дата посещения в формате dd.mm.YYYY
-      - corp: Корпуса (строка)
-      - visitors: Посетители как многострочная строка (каждая строка начинается с "👤 ")
-      - status: Статус заявки
-      - purpose: Цель визита
-      - created_by: Telegram ID пользователя
-
-    :return: ID созданной записи.
-    """
+    """Сохраняет заявку в таблицу passes."""
     ensure_user_exists(created_by)
     conn = get_db_connection()
     cur = conn.cursor()
@@ -52,10 +40,7 @@ def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, v
     return db_id
 
 def update_pass_request_visitors(db_id: int, visitors: str):
-    """
-    Обновляет список посетителей для заявки с заданным ID.
-    :param visitors: Многострочная строка с посетителями.
-    """
+    """Обновляет список посетителей для заявки с заданным ID."""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("UPDATE passes SET visitors = %s WHERE id = %s", (visitors, db_id))
@@ -64,10 +49,7 @@ def update_pass_request_visitors(db_id: int, visitors: str):
     conn.close()
 
 def get_user_requests_from_db(user_id: int):
-    """
-    Извлекает заявки пользователя из БД.
-    :return: Список словарей с данными заявок.
-    """
+    """Извлекает заявки пользователя из БД."""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
@@ -91,10 +73,7 @@ def get_user_requests_from_db(user_id: int):
     return requests
 
 def get_request_by_number_from_db(request_number: str, user_id: int):
-    """
-    Извлекает заявку по номеру для указанного пользователя.
-    :return: Словарь с данными заявки, если найден, иначе None.
-    """
+    """Извлекает заявку по номеру для указанного пользователя."""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
@@ -117,15 +96,59 @@ def get_request_by_number_from_db(request_number: str, user_id: int):
     return None
 
 def delete_pass_request_by_number(request_number: str, created_by: int):
-    """
-    Удаляет заявку из таблицы passes по номеру и создателю.
-    """
+    """Удаляет заявку из таблицы passes по номеру и создателю."""
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
         "DELETE FROM passes WHERE request_number = %s AND created_by = %s;",
         (request_number, created_by)
     )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+# Новые функции для работы с отложенными заявками
+
+def save_delayed_request(telegram_id: int, request_data: dict) -> int:
+    """Сохраняет данные отложенной заявки в таблицу delayed_requests."""
+    ensure_user_exists(telegram_id)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    visit_date = datetime.strptime(request_data["visit_date"], "%Y-%m-%d").date()
+    cur.execute(
+        "INSERT INTO delayed_requests (telegram_id, visit_date, request_data) VALUES (%s, %s, %s) RETURNING id;",
+        (telegram_id, visit_date, json.dumps(request_data))
+    )
+    request_id = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return request_id
+
+def get_all_delayed_requests():
+    """Извлекает все отложенные заявки со статусом 'pending'."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, telegram_id, visit_date, request_data, status FROM delayed_requests WHERE status = 'pending';")
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    requests = []
+    for row in rows:
+        requests.append({
+            'id': row[0],
+            'telegram_id': row[1],
+            'visit_date': row[2],
+            'data': json.loads(row[3]),
+            'status': row[4]
+        })
+    return requests
+
+def mark_request_as_submitted(request_id: int):
+    """Обновляет статус отложенной заявки на 'submitted'."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE delayed_requests SET status = 'submitted' WHERE id = %s;", (request_id,))
     conn.commit()
     cur.close()
     conn.close()

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import os
 import psycopg2
 
@@ -25,12 +26,24 @@ CREATE TABLE IF NOT EXISTS passes (
 );
 """
 
+CREATE_DELAYED_REQUESTS_TABLE = """
+CREATE TABLE IF NOT EXISTS delayed_requests (
+    id SERIAL PRIMARY KEY,
+    telegram_id BIGINT NOT NULL,
+    visit_date DATE NOT NULL,
+    request_data JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT NOW()
+);
+"""
+
 def create_tables():
     try:
         conn = psycopg2.connect(DATABASE_URL)
         cur = conn.cursor()
         cur.execute(CREATE_USERS_TABLE)
         cur.execute(CREATE_PASSES_TABLE)
+        cur.execute(CREATE_DELAYED_REQUESTS_TABLE)
         conn.commit()
         print("Таблицы успешно созданы или уже существуют.")
         cur.close()
