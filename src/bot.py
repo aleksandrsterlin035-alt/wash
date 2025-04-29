@@ -29,6 +29,7 @@ Telegram-бот для работы с системой заявок.
 import logging
 import os
 import re
+import asyncio
 from datetime import date, datetime, timedelta
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -306,45 +307,75 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await process_bulk_next_visitor(update, context, user_id)
         return
     if state == "wait_partial_name":
-        request_uuid = user_data[user_id].get("request_uuid")
-        if not request_uuid:
-            await update.message.reply_text("Не найден uuid заявки.")
+        visit_date_str = user_data[user_id].get("visit_date")
+        if not visit_date_str:
+            await update.message.reply_text("Дата заявки не указана.")
             return
-        suggestions = eu_handler.search_visitors_by_api(text)
-        logging.debug(f"Подсказки: {suggestions}")
-        if suggestions:
-            visitor_data = suggestions[0]
-            visitor_id = visitor_data.get("person_id")
-            visitor_label = visitor_data.get("label", "Неизвестный").split(",")[0]
-            keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("Да", callback_data=f"confirm_add:{visitor_id}")],
-                [InlineKeyboardButton("Нет", callback_data="decline_add")],
-                [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
-            ])
-            await update.message.reply_text(
-                f"Найден посетитель: {visitor_label}, хотите добавить его в заявку?",
-                reply_markup=keyboard
-            )
-            user_data[user_id]["pending_visitor"] = visitor_data
+        admit_start = datetime.strptime(visit_date_str, "%Y-%m-%d").date()
+        days_left = (admit_start - date.today()).days
+
+        if days_left > 7:
+            # Отложенная заявка: ищем только через API без добавления
+            suggestions = eu_handler.search_visitors_by_api(text)
+            logging.debug(f"Подсказки: {suggestions}")
+            if suggestions:
+                visitor_data = suggestions[0]
+                visitor_label = visitor_data.get("label", "Неизвестный").split(",")[0]
+                user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_data.get("person_id")
+                visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
+                user_data[user_id]["visitors"] = visitor_list
+                await update.message.reply_text(
+                    f"Посетитель {visitor_label} добавлен в отложенную заявку.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                        [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
+                    ])
+                )
+            else:
+                await update.message.reply_text("Посетитель не найден.")
+            user_data[user_id]["state"] = None
+            return
         else:
-            parts = text.split()
-            if len(parts) == 3:
+            # Обычная заявка: старое поведение через request_uuid
+            request_uuid = user_data[user_id].get("request_uuid")
+            if not request_uuid:
+                await update.message.reply_text("Не найден uuid заявки.")
+                return
+            suggestions = eu_handler.search_visitors_by_api(text)
+            logging.debug(f"Подсказки: {suggestions}")
+            if suggestions:
+                visitor_data = suggestions[0]
+                visitor_id = visitor_data.get("person_id")
+                visitor_label = visitor_data.get("label", "Неизвестный").split(",")[0]
                 keyboard = InlineKeyboardMarkup([
-                    [InlineKeyboardButton("Да", callback_data="confirm_create_new")],
+                    [InlineKeyboardButton("Да", callback_data=f"confirm_add:{visitor_id}")],
+                    [InlineKeyboardButton("Нет", callback_data="decline_add")],
                     [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
                 ])
                 await update.message.reply_text(
-                    "Посетитель не найден. Добавить его в базу?",
+                    f"Найден посетитель: {visitor_label}, хотите добавить его в заявку?",
                     reply_markup=keyboard
                 )
-                user_data[user_id]["pending_new_visitor"] = text
+                user_data[user_id]["pending_visitor"] = visitor_data
             else:
-                await update.message.reply_text(
-                    "Посетитель не найден. Введите ФИО нового посетителя (Фамилия Имя Отчество):",
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Назад к созданию заявки", callback_data="show_request_details")]])
-                )
-                user_data[user_id]["state"] = "create_new_visitor"
-        return
+                parts = text.split()
+                if len(parts) == 3:
+                    keyboard = InlineKeyboardMarkup([
+                        [InlineKeyboardButton("Да", callback_data="confirm_create_new")],
+                        [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
+                    ])
+                    await update.message.reply_text(
+                        "Посетитель не найден. Добавить его в базу?",
+                        reply_markup=keyboard
+                    )
+                    user_data[user_id]["pending_new_visitor"] = text
+                else:
+                    await update.message.reply_text(
+                        "Посетитель не найден. Введите ФИО нового посетителя (Фамилия Имя Отчество):",
+                        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Назад к созданию заявки", callback_data="show_request_details")]])
+                    )
+                    user_data[user_id]["state"] = "create_new_visitor"
+            return
     elif state == "create_new_visitor":
         parts = text.split()
         if len(parts) < 2:
@@ -1100,6 +1131,8 @@ async def bulk_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     application = ApplicationBuilder().token(BOT_TOKEN).build()
+    # Запуск фоновой задачи для проверки отложенных заявок
+    application.job_queue.run_once(lambda *_: asyncio.create_task(check_delayed_requests_periodically()), 0)
     application.add_handler(CommandHandler("start", start))
     # Создание заявки
     application.add_handler(CallbackQueryHandler(start_request, pattern="^start_request$"))
@@ -1142,6 +1175,43 @@ def main():
     # Обработчик календаря для выбора даты
     application.add_handler(CallbackQueryHandler(process_calendar_callback, pattern="^(DAY|PREV-MONTH|NEXT-MONTH|IGNORE);"))
     application.run_polling(drop_pending_updates=True)
+
+
+# ===== Периодическая проверка отложенных заявок =====
+async def check_delayed_requests_periodically():
+    while True:
+        await asyncio.sleep(24 * 60 * 60)  # Ждать сутки
+        try:
+            delayed_requests = db_handler.get_all_delayed_requests()
+            today = date.today()
+            for request in delayed_requests:
+                visit_date = datetime.strptime(request["visit_date"], "%Y-%m-%d").date()
+                days_left = (visit_date - today).days
+                if days_left == 7:
+                    selected_uuids = request["corps"]
+                    success, html_answer = eu_handler.create_real_pass_request(visit_date, selected_uuids)
+                    if success and html_answer:
+                        import re
+                        match = re.search(r"/skud/requests/uuid/([0-9a-f-]+)/ok", html_answer)
+                        if not match:
+                            match = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", html_answer)
+                        if match:
+                            request_uuid = match.group(1)
+                            eu_handler.open_request_page(request_uuid)
+                            details = eu_handler.parse_request_details(html_answer)
+                            visitors_text = "\n".join("👤 " + v for v in request.get("visitors", []))
+                            db_handler.create_pass_request_in_db(
+                                details["number"],
+                                details["visit_date"],
+                                ", ".join(request.get("corps_names", [])),
+                                visitors_text,
+                                details["status"],
+                                "участие в совещании",
+                                request["user_id"]
+                            )
+                            db_handler.delete_delayed_request(request["id"])
+        except Exception as e:
+            logging.error(f"Ошибка проверки отложенных заявок: {e}")
 
 if __name__ == "__main__":
     main()

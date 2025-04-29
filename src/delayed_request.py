@@ -5,16 +5,16 @@ from threading import Timer
 from scud import EUHandler
 import db_handler
 
-
 SEND_TIME = datetime.time(
-    hour=random.randint(11,15),
-    minute=random.randint(5,5),
-    second=random.randint(0,59)
+    hour=random.randint(11, 15),
+    minute=random.randint(5, 5),
+    second=random.randint(0, 59)
 )
 
 TIMER_DELAY = 24 * 60 * 60
 
 eu_handler = EUHandler()
+
 
 def schedule_request(request_id, visit_date, request_data):
     """
@@ -37,6 +37,7 @@ def schedule_request(request_id, visit_date, request_data):
     else:
         # Если до визита еще не осталось <= 7 дней, повторяем проверку через TIMER_DELAY секунд
         Timer(TIMER_DELAY, schedule_request, args=[request_id, visit_date, request_data]).start()
+
 
 def try_create_request(request_id, visit_date, request_data):
     """
@@ -62,6 +63,7 @@ def try_create_request(request_id, visit_date, request_data):
         logging.error("Ошибка создания заявки id=%s. Повторная попытка.", request_id)
         Timer(TIMER_DELAY, try_create_request, args=[request_id, visit_date, request_data]).start()
 
+
 def check_delayed_requests():
     """
     Проверяем все отложенные заявки со статусом "pending" и для каждой, если до визита <= 7 дней,
@@ -76,6 +78,7 @@ def check_delayed_requests():
             schedule_request(req['id'], visit_date, req['data'])
     Timer(TIMER_DELAY, check_delayed_requests).start()
 
+
 def start_delayed_requests_scheduler():
     """
     Запускаем проверку отложенных заявок так, чтобы в SEND_TIME заявки отправлялись.
@@ -89,9 +92,10 @@ def start_delayed_requests_scheduler():
     logging.info("Запуск проверки отложенных заявок через %s секунд (SEND_TIME=%s)", delay, SEND_TIME)
     Timer(delay, check_delayed_requests).start()
 
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.DEBUG)
     start_delayed_requests_scheduler()
-    
+
     while True:
         pass

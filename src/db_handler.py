@@ -125,6 +125,18 @@ def save_delayed_request(telegram_id: int, request_data: dict) -> int:
     conn.close()
     return request_id
 
+# Удаление отложенной заявки по id
+def delete_delayed_request(id: int):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM delayed_requests WHERE id = %s;",
+        (id,)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
 def get_all_delayed_requests():
     """Извлекает все отложенные заявки со статусом 'pending'."""
     conn = get_db_connection()
