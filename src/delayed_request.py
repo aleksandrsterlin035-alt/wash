@@ -1,9 +1,10 @@
 import datetime
-import random
 import logging
+import random
 from threading import Timer
-from scud import EUHandler
+
 import db_handler
+from scud import EUHandler
 
 SEND_TIME = datetime.time(
     hour=random.randint(11, 15),
@@ -73,9 +74,9 @@ def check_delayed_requests():
     requests = db_handler.get_all_delayed_requests()  # функция возвращает заявки со статусом "pending"
     today = datetime.date.today()
     for req in requests:
-        visit_date = req['visit_date']  # предполагаем, что это объект date
+        visit_date = req["visit_date"]  # предполагаем, что это объект date
         if (visit_date - today).days <= 7:
-            schedule_request(req['id'], visit_date, req['data'])
+            schedule_request(req["id"], visit_date, req["data"])
     Timer(TIMER_DELAY, check_delayed_requests).start()
 
 

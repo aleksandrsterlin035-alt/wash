@@ -1,10 +1,11 @@
-from datetime import datetime, date
+import json
+import logging
+
 # db_handler.py (обновлённый)
 import os
+from datetime import date, datetime
+
 import psycopg2
-import json
-from datetime import datetime
-import logging
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -64,14 +65,14 @@ def get_user_requests_from_db(user_id: int):
     requests = []
     for r in rows:
         requests.append({
-            'db_id': r[0],
-            'number': r[1],
-            'date': r[2].strftime('%d.%m.%Y'),
-            'corp': r[3],
-            'visitors': r[4],
-            'status': r[5],
-            'purpose': r[6],
-            'created_at': r[7].strftime('%d.%m.%Y %H:%M')
+            "db_id": r[0],
+            "number": r[1],
+            "date": r[2].strftime("%d.%m.%Y"),
+            "corp": r[3],
+            "visitors": r[4],
+            "status": r[5],
+            "purpose": r[6],
+            "created_at": r[7].strftime("%d.%m.%Y %H:%M")
         })
     return requests
 
@@ -88,14 +89,14 @@ def get_request_by_number_from_db(request_number: str, user_id: int):
     conn.close()
     if row:
         return {
-            'db_id': row[0],
-            'number': row[1],
-            'date': row[2].strftime('%d.%m.%Y'),
-            'corp': row[3],
-            'visitors': row[4],
-            'status': row[5],
-            'purpose': row[6],
-            'created_at': row[7].strftime('%d.%m.%Y %H:%M')
+            "db_id": row[0],
+            "number": row[1],
+            "date": row[2].strftime("%d.%m.%Y"),
+            "corp": row[3],
+            "visitors": row[4],
+            "status": row[5],
+            "purpose": row[6],
+            "created_at": row[7].strftime("%d.%m.%Y %H:%M")
         }
     return None
 
@@ -213,12 +214,12 @@ def get_delayed_requests_from_db():
     delayed_requests = []
     for r in rows:
         delayed_requests.append({
-            'id': r[0],
-            'telegram_id': r[1],
-            'visit_date': r[2].strftime('%d.%m.%Y'),
-            'request_data': r[3],
-            'status': r[4],
-            'created_at': r[5].strftime('%d.%m.%Y %H:%M')
+            "id": r[0],
+            "telegram_id": r[1],
+            "visit_date": r[2].strftime("%d.%m.%Y"),
+            "request_data": r[3],
+            "status": r[4],
+            "created_at": r[5].strftime("%d.%m.%Y %H:%M")
         })
     return delayed_requests
 
@@ -236,11 +237,11 @@ def get_delayed_requests_from_db_by_id(telegram_id: int):
     conn.close()
     if row:
         return {
-            'id': row[0],
-            'telegram_id': row[1],
-            'visit_date': row[2].strftime('%d.%m.%Y'),
-            'request_data': row[3],
-            'status': row[4],
-            'created_at': row[5].strftime('%d.%m.%Y %H:%M')
+            "id": row[0],
+            "telegram_id": row[1],
+            "visit_date": row[2].strftime("%d.%m.%Y"),
+            "request_data": row[3],
+            "status": row[4],
+            "created_at": row[5].strftime("%d.%m.%Y %H:%M")
         }
     return None

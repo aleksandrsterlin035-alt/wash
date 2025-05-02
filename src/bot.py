@@ -26,10 +26,10 @@ Telegram-бот для работы с системой заявок.
   – «Главное меню»
 """
 
+import asyncio
 import logging
 import os
 import re
-import asyncio
 from datetime import date, datetime, timedelta
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -781,9 +781,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
 
 # Меню для изменения посетителей
 async def modify_visitors(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Меню для изменения посетителей.
-    """
+    """Меню для изменения посетителей."""
     query = update.callback_query
     await query.answer()
     keyboard = InlineKeyboardMarkup([
@@ -796,9 +794,7 @@ async def modify_visitors(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ===== Изменение даты заявки =====
 async def start_edit_request_date(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Запускает процедуру изменения только даты заявки.
-    """
+    """Запускает процедуру изменения только даты заявки."""
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
@@ -828,9 +824,7 @@ async def start_edit_request_date(update: Update, context: ContextTypes.DEFAULT_
 
 
 async def edit_date_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Обновляет выбранную дату.
-    """
+    """Обновляет выбранную дату."""
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
@@ -854,9 +848,7 @@ async def edit_date_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def edit_date_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Подтверждает изменение даты и обновляет заявку (корпуса остаются прежними).
-    """
+    """Подтверждает изменение даты и обновляет заявку (корпуса остаются прежними)."""
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
@@ -886,9 +878,7 @@ async def edit_date_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ===== Изменение корпусов заявки =====
 async def start_edit_request_corp(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Запускает процедуру изменения только корпусов заявки.
-    """
+    """Запускает процедуру изменения только корпусов заявки."""
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
@@ -944,9 +934,7 @@ async def edit_toggle_corp(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def edit_corps_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Подтверждает изменение корпусов и обновляет заявку (дата остается прежней).
-    """
+    """Подтверждает изменение корпусов и обновляет заявку (дата остается прежней)."""
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Библиотека для создания inline‑календаря.
-Источник: grcanosa https://github.com/grcanosa
+Источник: grcanosa https://github.com/grcanosa.
 """
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-import datetime
 import calendar
+import datetime
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 def create_callback_data(action, year, month, day):

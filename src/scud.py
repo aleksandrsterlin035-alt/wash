@@ -39,6 +39,7 @@ class EUHandler:
     Класс для работы с системой заявок EU BMSTU.
     Выполняет авторизацию, создание, редактирование заявок, поиск, изменение и удаление данных заявки.
     """
+
     HEADERS = {
         "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
         "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"
@@ -118,9 +119,7 @@ class EUHandler:
         return requests_list
 
     def find_request_by_number(self, request_number: str) -> Optional[ApplicationInfoDTO]:
-        """
-        Ищет заявку по номеру и возвращает DTO с данными заявки.
-        """
+        """Ищет заявку по номеру и возвращает DTO с данными заявки."""
         if not self.is_authorized:
             logging.warning("Пользователь не авторизован.")
             return None
@@ -261,9 +260,7 @@ class EUHandler:
             return False
 
     def open_request_page(self, request_uuid: str) -> bool:
-        """
-        Открывает страницу заявки для корректной работы cookies.
-        """
+        """Открывает страницу заявки для корректной работы cookies."""
         url = f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok"
         try:
             r = self.session.get(url)
@@ -295,9 +292,7 @@ class EUHandler:
         return results
 
     def add_visitor_by_id(self, request_uuid: str, visitor_id: str) -> bool:
-        """
-        Добавляет посетителя в заявку.
-        """
+        """Добавляет посетителя в заявку."""
         payload = {
             "uuid": request_uuid,
             "person_id": visitor_id
@@ -315,9 +310,7 @@ class EUHandler:
             return False
 
     def delete_visitor(self, request_uuid: str, person_id: str) -> bool:
-        """
-        Удаляет посетителя из заявки.
-        """
+        """Удаляет посетителя из заявки."""
         url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/deleteVisitor"
         payload = {"person_id_to_del": person_id}
         try:
@@ -329,9 +322,7 @@ class EUHandler:
             return False
 
     def create_visitor(self, lastname: str, firstname: str, middlename: str) -> bool:
-        """
-        Создает нового посетителя.
-        """
+        """Создает нового посетителя."""
         payload = {
             "phone": "+7 (499) 263-69-55",
             "lastname": lastname,
@@ -350,9 +341,7 @@ class EUHandler:
             return False
 
     def submit_request(self, request_uuid: str) -> bool:
-        """
-        Отправляет заявку на согласование.
-        """
+        """Отправляет заявку на согласование."""
         url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/send-sb"
         payload = {"uuid": request_uuid}
         try:
@@ -364,9 +353,7 @@ class EUHandler:
             return False
 
     def delete_request(self, request_uuid: str) -> bool:
-        """
-        Удаляет заявку.
-        """
+        """Удаляет заявку."""
         url = f"https://eu.bmstu.ru/skud/requests/{request_uuid}/delete"
         payload = {"action": "delete", "uuid": request_uuid}
         try:

@@ -4,15 +4,11 @@
 # grcanosa https://github.com/grcanosa
 #
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup,ReplyKeyboardRemove
-
-
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
 
 
 def create_options_keyboard(options, cancel_msg):
-    """
-    Create an options keyboard with one line featuring each option
-    """
+    """Create an options keyboard with one line featuring each option."""
     rows = []
     for i,op in enumerate(options):
         rows.append([InlineKeyboardButton(op,callback_data="CHOSEN;"+str(i))])
