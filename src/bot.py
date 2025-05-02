@@ -317,23 +317,40 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if days_left > 7:
             # Отложенная заявка: ищем только через API без добавления
             suggestions = eu_handler.search_visitors_by_api(text)
-            logging.debug(f"Подсказки: {suggestions}")
+            logging.debug(f"Подсказки для отложенных заявок: {suggestions}")
             if suggestions:
                 visitor_data = suggestions[0]
+                visitor_id = visitor_data.get("person_id")
                 visitor_label = visitor_data.get("label", "Неизвестный").split(",")[0]
-                user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_data.get("person_id")
-                visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
-                user_data[user_id]["visitors"] = visitor_list
+                keyboard = InlineKeyboardMarkup([
+                    [InlineKeyboardButton("Да", callback_data=f"confirm_add:{visitor_id}")],
+                    [InlineKeyboardButton("Нет", callback_data="decline_add")],
+                    [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
+                ])
                 await update.message.reply_text(
-                    f"Посетитель {visitor_label} добавлен в отложенную заявку.",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                    f"Найден посетитель: {visitor_label}, хотите добавить его в заявку?",
+                    reply_markup=keyboard
+                )
+                user_data[user_id]["pending_visitor"] = visitor_data
+            else:
+                parts = text.split()
+                if len(parts) == 3:
+                    keyboard = InlineKeyboardMarkup([
+                        [InlineKeyboardButton("Да", callback_data="confirm_create_new")],
                         [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
                     ])
-                )
-            else:
-                await update.message.reply_text("Посетитель не найден.")
-            user_data[user_id]["state"] = None
+                    await update.message.reply_text(
+                        "Посетитель не найден. Добавить его в базу?",
+                        reply_markup=keyboard
+                    )
+                    user_data[user_id]["pending_new_visitor"] = text
+                else:
+                    await update.message.reply_text(
+                        "Посетитель не найден. Введите ФИО нового посетителя (Фамилия Имя Отчество):",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[InlineKeyboardButton("Назад к созданию заявки", callback_data="show_request_details")]])
+                    )
+                    user_data[user_id]["state"] = "create_new_visitor"
             return
         else:
             # Обычная заявка: старое поведение через request_uuid
@@ -356,6 +373,7 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"Найден посетитель: {visitor_label}, хотите добавить его в заявку?",
                     reply_markup=keyboard
                 )
+
                 user_data[user_id]["pending_visitor"] = visitor_data
             else:
                 parts = text.split()
@@ -430,29 +448,53 @@ async def confirm_add_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not pending:
         await query.edit_message_text("Нет данных о посетителе.")
         return
+
     visitor_id = pending.get("person_id")
     visitor_label = pending.get("label", "Неизвестный").split(",")[0]
-    request_uuid = user_data[user_id].get("request_uuid")
-    if not request_uuid:
-        await query.edit_message_text("Не найден uuid заявки.")
+    visit_date_str = user_data[user_id].get("visit_date")
+    if not visit_date_str:
+        await query.edit_message_text("Дата заявки не указана.")
         return
-    ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
-    if ok:
+    admit_start = datetime.strptime(visit_date_str, "%Y-%m-%d").date()
+    days_left = (admit_start - date.today()).days
+
+    if days_left > 7:
+        # Отложенная заявка — сохраняем только локально
         user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
         visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
         user_data[user_id]["visitors"] = visitor_list
-        db_id = user_data[user_id].get("db_request_id")
-        if db_id:
+        delayed_id = user_data[user_id].get("delayed_request_id")
+        if delayed_id:
             visitors_str = "\n".join("👤 " + v for v in visitor_list)
-            db_handler.update_pass_request_visitors(db_id, visitors_str)
+            db_handler.update_delayed_request_visitors(delayed_id, visitor_list)
         keyboard = InlineKeyboardMarkup([
             [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
-            [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")],
-            [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
+            [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
         ])
-        await query.edit_message_text(f"{visitor_label} добавлен.", reply_markup=keyboard)
+        await query.edit_message_text(f"{visitor_label} добавлен в отложенную заявку.", reply_markup=keyboard)
     else:
-        await query.edit_message_text("Ошибка добавления посетителя.")
+        # Обычная заявка — добавляем через API
+        request_uuid = user_data[user_id].get("request_uuid")
+        if not request_uuid:
+            await query.edit_message_text("Не найден uuid заявки.")
+            return
+        ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
+        if ok:
+            user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
+            visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
+            user_data[user_id]["visitors"] = visitor_list
+            db_id = user_data[user_id].get("db_request_id")
+            if db_id:
+                visitors_str = "\n".join("👤 " + v for v in visitor_list)
+                db_handler.update_pass_request_visitors(db_id, visitors_str)
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")],
+                [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
+            ])
+            await query.edit_message_text(f"{visitor_label} добавлен.", reply_markup=keyboard)
+        else:
+            await query.edit_message_text("Ошибка добавления посетителя.")
 
 async def decline_add_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -554,11 +596,13 @@ async def submit_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def show_my_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_chat.id
+    query = update.callback_query
+    await query.answer()
     try:
         requests_list = db_handler.get_user_requests_from_db(user_id)
     except Exception as e:
         logging.error("Ошибка получения заявок из БД: %s", e)
-        await update.callback_query.edit_message_text("Ошибка получения заявок из базы данных.")
+        await query.edit_message_text("Ошибка получения заявок из базы данных.")
         return
     actual_requests = []
     for r in requests_list:
@@ -567,19 +611,32 @@ async def show_my_requests(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db_handler.delete_pass_request_by_number(r["number"], user_id)
         else:
             actual_requests.append(r)
-    if not actual_requests:
-        text = "У вас нет заявок."
-        await update.callback_query.edit_message_text(
-            text,
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Главное меню", callback_data="go_back")]])
-        )
-        return
+    # Получаем отложенные заявки
+    try:
+        delayed_requests = db_handler.get_delayed_requests_from_db()
+    except Exception as e:
+        logging.error("Ошибка получения отложенных заявок из БД: %s", e)
+        delayed_requests = []
+    # Формируем клавиатуру
     keyboard = []
     for r in actual_requests:
         btn_text = f"№{r['number']} ({r['status']})"
         keyboard.append([InlineKeyboardButton(btn_text, callback_data=f"search_request:{r['number']}")])
+    # Добавляем отложенные заявки
+    if delayed_requests:
+        keyboard.append([InlineKeyboardButton("— Отложенные заявки —", callback_data="none")])
+        for dr in delayed_requests:
+            btn_text = f"{dr['visit_date']} (отложена)"
+            keyboard.append([InlineKeyboardButton(btn_text, callback_data="show_request_details")])
     keyboard.append([InlineKeyboardButton("Главное меню", callback_data="go_back")])
-    await update.callback_query.edit_message_text("Выберите заявку:", reply_markup=InlineKeyboardMarkup(keyboard))
+    if not actual_requests and not delayed_requests:
+        text = "У вас нет заявок."
+        await query.edit_message_text(
+            text,
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Главное меню", callback_data="go_back")]])
+        )
+        return
+    await query.edit_message_text("Выберите заявку:", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def search_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
@@ -656,34 +713,70 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
-    request_uuid = user_data[user_id].get("request_uuid")
-    if not request_uuid:
-        await query.edit_message_text("Заявка не найдена.")
-        return
 
-    updated_html = eu_handler.session.get(f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok").text
-    details = eu_handler.parse_request_details(updated_html)
-    visitors = details.get("visitors", [])
-    visitors_text = "\n".join("👤 " + v for v in visitors) if visitors else "нет"
-    text = (
-        f"Номер заявки: {details.get('number', 'не найден')}\n"
-        f"Статус: {details.get('status', 'не найден')}\n"
-        f"Дата посещения: {details.get('visit_date', 'не найдена')}\n"
-        f"Дата создания: {details.get('creation_date', 'не найдена')}\n"
-        f"Корпуса: {details.get('facility', 'не указаны')}\n"
-        f"Цель визита: {details.get('purpose', 'не указана')}\n"
-        f"Посетители:\n{visitors_text}"
-    )
-    keyboard = [
-        [InlineKeyboardButton("Изменить дату", callback_data="start_edit_request_date")],
-        [InlineKeyboardButton("Изменить корпус", callback_data="start_edit_request_corp")],
-        [InlineKeyboardButton("Изменить посетителей", callback_data="modify_visitors")],
-        [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
-        [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")],
-        [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
-        [InlineKeyboardButton("Главное меню", callback_data="go_back")]
-    ]
-    await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    visit_date_str = user_data[user_id].get("visit_date")
+    if not visit_date_str:
+        await query.edit_message_text("Дата заявки не указана.")
+        return
+    admit_start = datetime.strptime(visit_date_str, "%Y-%m-%d").date()
+    days_left = (admit_start - date.today()).days
+    if days_left > 7:
+        delayed = db_handler.get_delayed_requests_from_db_by_id(user_id)
+        if not delayed:
+            await query.edit_message_text("Отложенная заявка не найдена в базе.")
+            return
+
+        request_data = delayed.get("request_data", {})
+        visit_date = delayed.get("visit_date")
+        corps = request_data.get("corps", [])
+        corps_names = [k for k, v in corp_full_to_uuid.items() if v in corps]
+        visitors = request_data.get("visitors", [])
+        visitors_text = "\n".join("👤 " + v for v in visitors) if visitors else "нет"
+        text = (
+            f"Статус: отложена\n"
+            f"Дата посещения: {visit_date}\n"
+            f"Корпуса: {', '.join(corps_names)}\n"
+            f"Цель визита: участие в совещании\n"
+            f"Посетители:\n{visitors_text}"
+        )
+        keyboard = [
+            [InlineKeyboardButton("Изменить дату", callback_data="start_edit_request_date")],
+            [InlineKeyboardButton("Изменить корпус", callback_data="start_edit_request_corp")],
+            [InlineKeyboardButton("Изменить посетителей", callback_data="modify_visitors")],
+            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
+            [InlineKeyboardButton("Главное меню", callback_data="go_back")]
+        ]
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    else:
+        request_uuid = user_data[user_id].get("request_uuid")
+        if not request_uuid:
+            await query.edit_message_text("Заявка не найдена.")
+            return
+
+        updated_html = eu_handler.session.get(f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok").text
+        details = eu_handler.parse_request_details(updated_html)
+        visitors = details.get("visitors", [])
+        visitors_text = "\n".join("👤 " + v for v in visitors) if visitors else "нет"
+        text = (
+            f"Номер заявки: {details.get('number', 'не найден')}\n"
+            f"Статус: {details.get('status', 'не найден')}\n"
+            f"Дата посещения: {details.get('visit_date', 'не найдена')}\n"
+            f"Дата создания: {details.get('creation_date', 'не найдена')}\n"
+            f"Корпуса: {details.get('facility', 'не указаны')}\n"
+            f"Цель визита: {details.get('purpose', 'не указана')}\n"
+            f"Посетители:\n{visitors_text}"
+        )
+        keyboard = [
+            [InlineKeyboardButton("Изменить дату", callback_data="start_edit_request_date")],
+            [InlineKeyboardButton("Изменить корпус", callback_data="start_edit_request_corp")],
+            [InlineKeyboardButton("Изменить посетителей", callback_data="modify_visitors")],
+            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")],
+            [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
+            [InlineKeyboardButton("Главное меню", callback_data="go_back")]
+        ]
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 
 # Меню для изменения посетителей
@@ -1187,7 +1280,7 @@ async def check_delayed_requests_periodically():
             for request in delayed_requests:
                 visit_date = datetime.strptime(request["visit_date"], "%Y-%m-%d").date()
                 days_left = (visit_date - today).days
-                if days_left == 7:
+                if days_left <= 7:
                     selected_uuids = request["corps"]
                     success, html_answer = eu_handler.create_real_pass_request(visit_date, selected_uuids)
                     if success and html_answer:
