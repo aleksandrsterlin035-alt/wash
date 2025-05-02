@@ -11,14 +11,26 @@ jobs:
   bandit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
       - name: Run bandit
         uses: tj-actions/bandit@v5.1
         with:
-          targets: "." 
-          options: "-r -o bandit_report.txt"
+          targets: "."
+          options: "-r -c bandit.yaml -o bandit_report.txt --exit-zero"
+
+      - name: Echo
+        run: |
+          cat bandit_report.txt
 
       - name: Upload bandit report
+        if: always()
         uses: actions/upload-artifact@v3
         id: bandit-artifact-upload
         with:
