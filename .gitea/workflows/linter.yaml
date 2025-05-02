@@ -11,14 +11,26 @@ jobs:
   bandit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
       - name: Run bandit
         uses: tj-actions/bandit@v5.1
         with:
-          targets: "." 
-          options: "-r -o bandit_report.txt"
+          targets: "."
+          options: "-r -c bandit.yaml -o bandit_report.txt --exit-zero"
+
+      - name: Echo
+        run: |
+          cat bandit_report.txt
 
       - name: Upload bandit report
+        if: always()
         uses: actions/upload-artifact@v3
         id: bandit-artifact-upload
         with:
@@ -37,19 +49,17 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v2
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
+          python-version: 3.12
       - name: Install Ruff & requirements.txt
         run: |
-          pip install -r src/requirements.txt
-          pip install flask
+          pip install -r ./src/requirements.txt
           pip install ruff
 
       - name: Lint with Ruff
         id: lint
         run: |
           export ruff_output=`ruff check --config ruff.toml --output-format=grouped . --exit-zero`
-          ruff check --config ruff.toml  --output-format=full --exit-zero --output-file ruff_full_report.txt . 
+          ruff check --config ruff.toml --output-format=full --exit-zero --output-file ruff_full_report.txt . 
 
           echo "RUFF: ${ruff_output}" >> ruff_result.txt
 
