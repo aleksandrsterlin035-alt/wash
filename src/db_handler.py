@@ -1,19 +1,20 @@
-import json
-import logging
-
+from datetime import datetime, date
 # db_handler.py (обновлённый)
 import os
-from datetime import date, datetime
-
 import psycopg2
+import json
+from datetime import datetime
+import logging
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
+
 def get_db_connection():
     return psycopg2.connect(DATABASE_URL)
+
 
 def ensure_user_exists(telegram_id: int):
     conn = get_db_connection()
@@ -25,6 +26,7 @@ def ensure_user_exists(telegram_id: int):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, visitors: str, status: str,
                               purpose: str, created_by: int) -> int:
@@ -43,6 +45,7 @@ def create_pass_request_in_db(request_number: str, visit_date: str, corp: str, v
     conn.close()
     return db_id
 
+
 def update_pass_request_visitors(db_id: int, visitors: str):
     conn = get_db_connection()
     cur = conn.cursor()
@@ -50,6 +53,7 @@ def update_pass_request_visitors(db_id: int, visitors: str):
     conn.commit()
     cur.close()
     conn.close()
+
 
 def get_user_requests_from_db(user_id: int):
     conn = get_db_connection()
@@ -65,16 +69,17 @@ def get_user_requests_from_db(user_id: int):
     requests = []
     for r in rows:
         requests.append({
-            "db_id": r[0],
-            "number": r[1],
-            "date": r[2].strftime("%d.%m.%Y"),
-            "corp": r[3],
-            "visitors": r[4],
-            "status": r[5],
-            "purpose": r[6],
-            "created_at": r[7].strftime("%d.%m.%Y %H:%M")
+            'db_id': r[0],
+            'number': r[1],
+            'date': r[2].strftime('%d.%m.%Y'),
+            'corp': r[3],
+            'visitors': r[4],
+            'status': r[5],
+            'purpose': r[6],
+            'created_at': r[7].strftime('%d.%m.%Y %H:%M')
         })
     return requests
+
 
 def get_request_by_number_from_db(request_number: str, user_id: int):
     conn = get_db_connection()
@@ -89,16 +94,17 @@ def get_request_by_number_from_db(request_number: str, user_id: int):
     conn.close()
     if row:
         return {
-            "db_id": row[0],
-            "number": row[1],
-            "date": row[2].strftime("%d.%m.%Y"),
-            "corp": row[3],
-            "visitors": row[4],
-            "status": row[5],
-            "purpose": row[6],
-            "created_at": row[7].strftime("%d.%m.%Y %H:%M")
+            'db_id': row[0],
+            'number': row[1],
+            'date': row[2].strftime('%d.%m.%Y'),
+            'corp': row[3],
+            'visitors': row[4],
+            'status': row[5],
+            'purpose': row[6],
+            'created_at': row[7].strftime('%d.%m.%Y %H:%M')
         }
     return None
+
 
 def update_pass_request_after_submission(db_id: int, request_number: str, status: str, request_uuid: str):
     conn = get_db_connection()
@@ -122,6 +128,8 @@ def delete_pass_request_by_number(request_number: str, created_by: int):
     conn.commit()
     cur.close()
     conn.close()
+
+#=====================================================================================================================
 
 # Удаление отложенной заявки по id
 def delete_delayed_request(id: int):
@@ -158,6 +166,14 @@ def save_delayed_request(telegram_id: int, request_data: dict) -> int:
     """
     Сохраняет отложенную заявку в таблицу delayed_requests.
     Возвращает ID созданной записи.
+    Отложенная заявка – данные сохраняются в БД для последующего создания.
+    При этом на сайте заявка ещё не создаётся, и uuid не получаем.
+    delayed_request_id = db_handler.save_delayed_request(user_id, {
+        "visit_date": visit_date_str,
+        "corps": selected_uuids,
+        "visitors": data.get("visitors", []),
+        "other_data": {}
+    })
     """
     conn = get_db_connection()
     cur = conn.cursor()
@@ -175,8 +191,10 @@ def save_delayed_request(telegram_id: int, request_data: dict) -> int:
     conn.commit()
     cur.close()
     conn.close()
-    logger.info(f"Сохранена отложенная заявка: telegram_id={telegram_id}, visit_date={visit_date}, request_id={request_id}")
+    logger.info(
+        f"Сохранена отложенная заявка: telegram_id={telegram_id}, visit_date={visit_date}, request_id={request_id}")
     return request_id
+
 
 # Получение всех отложенных заявок (в упрощённом формате для фоновой проверки)
 def get_all_delayed_requests():
@@ -201,6 +219,7 @@ def get_all_delayed_requests():
     logger.info(f"Получено {len(delayed_requests)} отложенных заявок со статусом 'pending'")
     return delayed_requests
 
+
 # Получение всех записей из таблицы delayed_requests
 def get_delayed_requests_from_db():
     conn = get_db_connection()
@@ -214,12 +233,12 @@ def get_delayed_requests_from_db():
     delayed_requests = []
     for r in rows:
         delayed_requests.append({
-            "id": r[0],
-            "telegram_id": r[1],
-            "visit_date": r[2].strftime("%d.%m.%Y"),
-            "request_data": r[3],
-            "status": r[4],
-            "created_at": r[5].strftime("%d.%m.%Y %H:%M")
+            'id': r[0],
+            'telegram_id': r[1],
+            'visit_date': r[2].strftime('%d.%m.%Y'),
+            'request_data': r[3],
+            'status': r[4],
+            'created_at': r[5].strftime('%d.%m.%Y %H:%M')
         })
     return delayed_requests
 
@@ -237,11 +256,61 @@ def get_delayed_requests_from_db_by_id(telegram_id: int):
     conn.close()
     if row:
         return {
-            "id": row[0],
-            "telegram_id": row[1],
-            "visit_date": row[2].strftime("%d.%m.%Y"),
-            "request_data": row[3],
-            "status": row[4],
-            "created_at": row[5].strftime("%d.%m.%Y %H:%M")
+            'id': row[0],
+            'telegram_id': row[1],
+            'visit_date': row[2].strftime('%d.%m.%Y'),
+            'request_data': row[3],
+            'status': row[4],
+            'created_at': row[5].strftime('%d.%m.%Y %H:%M')
         }
     return None
+
+def get_delayed_request_by_db_id(request_id: int):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, telegram_id, visit_date, request_data, status, created_at FROM delayed_requests WHERE id = %s;",
+        (request_id,)
+    )
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    if row:
+        return {
+            'id': row[0],
+            'telegram_id': row[1],
+            'visit_date': row[2].strftime('%d.%m.%Y'),
+            'request_data': row[3],
+            'status': row[4],
+            'created_at': row[5].strftime('%d.%m.%Y %H:%M')
+        }
+    return None
+
+
+# Обновление даты посещения в отложенной заявке
+def update_delayed_request_date(request_id: int, new_date: str):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    visit_date = datetime.strptime(new_date, "%Y-%m-%d").date()
+    cur.execute(
+        "UPDATE delayed_requests SET visit_date = %s, request_data = jsonb_set(request_data, '{visit_date}', '\"%s\"') WHERE id = %s;" %
+        (visit_date.strftime('%Y-%m-%d'), visit_date.strftime('%Y-%m-%d'), request_id)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    logger.info(f"Обновлена дата в отложенной заявке: request_id={request_id}, new_date={visit_date}")
+
+# Обновление корпусов в отложенной заявке
+def update_delayed_request_corps(request_id: int, corps: list[str]):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    corps_json = json.dumps(corps, ensure_ascii=False)
+    cur.execute(
+        "UPDATE delayed_requests SET request_data = jsonb_set(request_data, '{corps}', %s) WHERE id = %s;",
+        (corps_json, request_id)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    logger.info(f"Обновлены корпуса в отложенной заявке: request_id={request_id}, corps={corps}")
