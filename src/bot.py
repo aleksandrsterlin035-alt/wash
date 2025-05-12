@@ -49,7 +49,7 @@ from scud import EUHandler
 from telegramcalendar import create_calendar
 
 # Токен бота
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "7873511083:AAEXPtKy9yB9slBYUHFG7ZtFJTvaF-hzKmk")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "5957333023:AAEgcbqOfjiIAtsP4mp7ZohkpX-mmH0CxI0")
 
 # Хранение данных сессии пользователей
 user_data = {}
@@ -273,7 +273,7 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Планируем задачу через 60 секунд
         application.job_queue.run_once(
             lambda ctx: asyncio.create_task(try_convert_delayed_request(delayed_request_id)),
-            when=60  # секунда
+            when=20  # секунда
         )
         data["delayed_request_id"] = delayed_request_id
         keyboard = [
@@ -1518,6 +1518,9 @@ async def try_convert_delayed_request(request_id: int):
         selected_uuids = request["request_data"].get("corps", [])
         user_id = request["telegram_id"]
         success, html_answer = eu_handler.create_real_pass_request(visit_date, selected_uuids)
+        if not success or not html_answer:
+            logging.info("Ошибка при создании заявки из отложенной!")
+            return
         if success and html_answer:
             match = re.search(r"/skud/requests/uuid/([0-9a-f-]+)/ok", html_answer) or \
                     re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", html_answer)
@@ -1526,9 +1529,16 @@ async def try_convert_delayed_request(request_id: int):
                 eu_handler.open_request_page(request_uuid)
                 details = eu_handler.parse_request_details(html_answer)
                 visitors_list = request["request_data"].get("visitors", [])
+                
+                suggestions = eu_handler.search_visitors_by_api(visitors_list[0])
+                if suggestions:
+                    visitor_data = suggestions[0]
+                    visitor_id = visitor_data.get("person_id")
+                    ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
+                    logging.info(f"Пользователь с visitor_id = {visitor_id} успешно добавлен в заявку.")
                 visitors_text = "\n".join("👤 " + v for v in visitors_list)
                 corps_names = [k for k, v in corp_full_to_uuid.items() if v in selected_uuids]
-                full_name = eu_handler.get_logged_user_name() or "—"
+                full_name = visitors_text or "—"
                 db_handler.create_pass_request_in_db(
                     details["number"],
                     details["visit_date"],
@@ -1536,8 +1546,7 @@ async def try_convert_delayed_request(request_id: int):
                     visitors_text,
                     details["status"],
                     "участие в совещании",
-                    user_id,
-                    full_name
+                    user_id
                 )
                 db_handler.delete_delayed_request(request["id"])
                 logging.info(f"Отложенная заявка {request_id} успешно отправлена.")
