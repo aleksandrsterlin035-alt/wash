@@ -261,6 +261,7 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         # Отложенная заявка – данные сохраняются в БД для последующего создания.
         # При этом на сайте заявка ещё не создаётся, и uuid не получаем.
+
         request_payload = {
             "visit_date": visit_date_str,
             "corps": selected_uuids,
@@ -269,12 +270,8 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
         }
         delayed_request_id = db_handler.save_delayed_request(user_id, request_payload)
 
-        application = context.application
-        # Планируем задачу через 60 секунд
-        application.job_queue.run_once(
-            lambda ctx: asyncio.create_task(try_convert_delayed_request(delayed_request_id)),
-            when=20  # секунда
-        )
+
+
         data["delayed_request_id"] = delayed_request_id
         keyboard = [
             [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
@@ -786,6 +783,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
         if not delayed:
             await query.edit_message_text("Отложенная заявка не найдена в базе.")
             return
+
 
         request_data = delayed.get("request_data", {})
         visit_date = delayed.get("visit_date")
@@ -1423,8 +1421,12 @@ async def bulk_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     application = ApplicationBuilder().token(BOT_TOKEN).build()
-    # Запуск фоновой задачи для проверки отложенных заявок
-    application.job_queue.run_once(lambda *_: asyncio.create_task(check_delayed_requests_periodically()), 0)
+    # Запуск фоновой задачи для проверки отложенных заявок ежедневно в 11:00
+    from datetime import time
+    application.job_queue.run_daily(
+        lambda ctx: asyncio.create_task(check_delayed_requests_periodically()),
+        time=time(hour=11, minute=0)
+    )
     application.add_handler(CommandHandler("start", start))
     # Создание заявки
     application.add_handler(CallbackQueryHandler(start_request, pattern="^start_request$"))
@@ -1467,45 +1469,65 @@ def main():
     # Обработчик календаря для выбора даты
     application.add_handler(CallbackQueryHandler(process_calendar_callback, pattern="^(DAY|PREV-MONTH|NEXT-MONTH|IGNORE);"))
     application.run_polling(drop_pending_updates=True)
+
+
 # ===== Периодическая проверка отложенных заявок =====
 async def check_delayed_requests_periodically():
-    while True:
-        await asyncio.sleep(24 * 60 * 60)  # Ждать сутки
-        try:
-            delayed_requests = db_handler.get_all_delayed_requests()
-            today = date.today()
-            for request in delayed_requests:
-                visit_date_str = request["visit_date"]
-                visit_date = datetime.strptime(visit_date_str, "%Y-%m-%d").date() if "-" in visit_date_str else datetime.strptime(visit_date_str, "%d.%m.%Y").date()
-                days_left = (visit_date - today).days
-                if days_left <= 7:
-                    selected_uuids = request["request_data"].get("corps", [])
-                    user_id = request["telegram_id"]
-                    success, html_answer = eu_handler.create_real_pass_request(visit_date, selected_uuids)
-                    if success and html_answer:
-                        import re
-                        match = re.search(r"/skud/requests/uuid/([0-9a-f-]+)/ok", html_answer)
-                        if not match:
-                            match = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", html_answer)
-                        if match:
-                            request_uuid = match.group(1)
-                            eu_handler.open_request_page(request_uuid)
-                            details = eu_handler.parse_request_details(html_answer)
-                            visitors_list = request["request_data"].get("visitors", [])
-                            visitors_text = "\n".join("👤 " + v for v in visitors_list)
-                            corps_names = [k for k, v in corp_full_to_uuid.items() if v in selected_uuids]
-                            db_handler.create_pass_request_in_db(
-                                details["number"],
-                                details["visit_date"],
-                                ", ".join(corps_names),
-                                visitors_text,
-                                details["status"],
-                                "участие в совещании",
-                                user_id
-                            )
-                            db_handler.delete_delayed_request(request["id"])
-        except Exception as e:
-            logging.error(f"Ошибка проверки отложенных заявок: {e}")
+    from datetime import datetime
+    current_hour = datetime.now().hour
+    if current_hour < 11 or current_hour > 15:
+        logging.info("check_delayed_requests_periodically: вне рабочего окна 11-15.")
+        return
+    try:
+        delayed_requests = db_handler.get_all_delayed_requests()
+        today = date.today()
+        for request in delayed_requests:
+            visit_date_str = request["visit_date"]
+            visit_date = datetime.strptime(visit_date_str, "%Y-%m-%d").date() if "-" in visit_date_str else datetime.strptime(visit_date_str, "%d.%m.%Y").date()
+            days_left = (visit_date - today).days
+            if days_left <= 7:
+                selected_uuids = request["request_data"].get("corps", [])
+                user_id = request["telegram_id"]
+                success, html_answer = eu_handler.create_real_pass_request(visit_date, selected_uuids)
+                if not success or not html_answer:
+                    logging.info("Ошибка при создании заявки из отложенной!")
+                    return
+                if success and html_answer:
+                    import re
+                    match = re.search(r"/skud/requests/uuid/([0-9a-f-]+)/ok", html_answer)
+                    if not match:
+                        match = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", html_answer)
+                    if match:
+                        request_uuid = match.group(1)
+                        eu_handler.open_request_page(request_uuid)
+                        details = eu_handler.parse_request_details(html_answer)
+                        visitors_list = request["request_data"].get("visitors", [])
+                        for vis in visitors_list:
+                            suggestions = eu_handler.search_visitors_by_api(vis)
+                            if suggestions:
+                                visitor_data = suggestions[0]
+                                visitor_id = visitor_data.get("person_id")
+                                ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
+                                logging.info(f"Пользователь с visitor_id = {visitor_id} успешно добавлен в заявку.")
+                        ok = eu_handler.submit_request(request_uuid)
+                        visitors_text = "\n".join("👤 " + v for v in visitors_list)
+                        corps_names = [k for k, v in corp_full_to_uuid.items() if v in selected_uuids]
+                        full_name = visitors_text or "—"
+                        db_handler.create_pass_request_in_db(
+                            details["number"],
+                            details["visit_date"],
+                            ", ".join(corps_names),
+                            visitors_text,
+                            details["status"],
+                            "участие в совещании",
+                            user_id
+                        )
+                        db_handler.delete_delayed_request(request["id"])
+                        logging.info(f"Отложенная заявка {request_uuid} успешно отправлена.")
+                    else:
+                        logging.warning(f"Не удалось извлечь uuid при автосоздании заявки id={user_id}")
+    except Exception as e:
+        logging.error(f"Ошибка проверки отложенных заявок: {e}")
 
 async def try_convert_delayed_request(request_id: int):
     try:
@@ -1529,13 +1551,13 @@ async def try_convert_delayed_request(request_id: int):
                 eu_handler.open_request_page(request_uuid)
                 details = eu_handler.parse_request_details(html_answer)
                 visitors_list = request["request_data"].get("visitors", [])
-                
-                suggestions = eu_handler.search_visitors_by_api(visitors_list[0])
-                if suggestions:
-                    visitor_data = suggestions[0]
-                    visitor_id = visitor_data.get("person_id")
-                    ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
-                    logging.info(f"Пользователь с visitor_id = {visitor_id} успешно добавлен в заявку.")
+                for vis in visitors_list:
+                    suggestions = eu_handler.search_visitors_by_api(vis)
+                    if suggestions:
+                        visitor_data = suggestions[0]
+                        visitor_id = visitor_data.get("person_id")
+                        ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
+                        logging.info(f"Пользователь с visitor_id = {visitor_id} успешно добавлен в заявку.")
                 visitors_text = "\n".join("👤 " + v for v in visitors_list)
                 corps_names = [k for k, v in corp_full_to_uuid.items() if v in selected_uuids]
                 full_name = visitors_text or "—"
