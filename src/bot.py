@@ -30,7 +30,7 @@ import logging
 import os
 import re
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
@@ -1422,10 +1422,10 @@ async def bulk_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def main():
     application = ApplicationBuilder().token(BOT_TOKEN).build()
     # Запуск фоновой задачи для проверки отложенных заявок ежедневно в 11:00
-    from datetime import time
+
     application.job_queue.run_daily(
         lambda ctx: asyncio.create_task(check_delayed_requests_periodically()),
-        time=time(hour=11, minute=0)
+        time=time(hour=8, minute=0)
     )
     application.add_handler(CommandHandler("start", start))
     # Создание заявки
@@ -1473,13 +1473,13 @@ def main():
 
 # ===== Периодическая проверка отложенных заявок =====
 async def check_delayed_requests_periodically():
-    from datetime import datetime
+
     current_hour = datetime.now().hour
-    if current_hour < 11 or current_hour > 15:
+    if current_hour < 8 or current_hour > 12:
         logging.info("check_delayed_requests_periodically: вне рабочего окна 11-15.")
         return
     try:
-        delayed_requests = db_handler.get_all_delayed_requests()
+        delayed_requests = db_handler.get_delayed_requests_from_db()
         today = date.today()
         for request in delayed_requests:
             visit_date_str = request["visit_date"]
