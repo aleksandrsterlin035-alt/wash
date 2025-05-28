@@ -27,6 +27,7 @@ Telegram-бот для работы с системой заявок.
 """
 
 import logging
+import random
 import os
 import re
 import asyncio
@@ -1419,13 +1420,34 @@ async def bulk_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_data[user_id]["bulk_index"] = index + 1
     await process_bulk_next_visitor(update, context, user_id)
 
+async def smart_check_delayed_requests(context):
+    now = datetime.now()
+    global next_window
+
+    if next_window["start"] <= now <= next_window["end"]:
+        await check_delayed_requests_periodically()
+
+        # После выполнения создаём новое окно
+        base_hour = random.randint(8, 11)  # Старт 8–11
+        start_minute = random.randint(0, 59)
+        start_time = datetime.combine(date.today(), time(hour=base_hour, minute=start_minute))
+
+        # Окончание окна не более чем через 1 час
+        end_time = start_time + timedelta(minutes=random.randint(30, 59))
+        end_time = min(end_time, datetime.combine(date.today(), time(hour=12)))
+
+        next_window["start"] = start_time
+        next_window["end"] = end_time
+
+        logging.info(f"🔁 Установлено новое рабочее окно: {next_window['start'].time()} — {next_window['end'].time()}")
+
 def main():
     application = ApplicationBuilder().token(BOT_TOKEN).build()
-    # Запуск фоновой задачи для проверки отложенных заявок ежедневно в 11:00
-
-    application.job_queue.run_daily(
-        lambda ctx: asyncio.create_task(check_delayed_requests_periodically()),
-        time=time(hour=8, minute=0)
+    # Начальное значение для рандомного рабочего окна (например, в первые 8:00–12:00 — проверка каждые 20 минут)
+    application.job_queue.run_repeating(
+        lambda ctx: asyncio.create_task(smart_check_delayed_requests(ctx)),
+        interval=1200,  # 20 минут
+        first=0
     )
     application.add_handler(CommandHandler("start", start))
     # Создание заявки
@@ -1470,6 +1492,11 @@ def main():
     application.add_handler(CallbackQueryHandler(process_calendar_callback, pattern="^(DAY|PREV-MONTH|NEXT-MONTH|IGNORE);"))
     application.run_polling(drop_pending_updates=True)
 
+# ===== Умная периодическая проверка отложенных заявок с рабочими окнами =====
+next_window = {
+    "start": datetime.combine(date.today(), time(hour=8)),
+    "end": datetime.combine(date.today(), time(hour=12))
+}
 
 # ===== Периодическая проверка отложенных заявок =====
 async def check_delayed_requests_periodically():
@@ -1579,3 +1606,6 @@ async def try_convert_delayed_request(request_id: int):
 
 if __name__ == "__main__":
     main()
+
+
+
