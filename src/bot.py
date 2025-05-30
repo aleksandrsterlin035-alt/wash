@@ -253,8 +253,7 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         data["db_request_id"] = db_id
         keyboard = [
-            [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
-            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
             [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
         ]
         await query.edit_message_text("Заявка создана. Выберите дальнейшее действие:",
@@ -275,8 +274,7 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         data["delayed_request_id"] = delayed_request_id
         keyboard = [
-            [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
-            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
             [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
         ]
         await query.edit_message_text("Заявка сохранена как отложенная.\n"
@@ -352,7 +350,7 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     user_data[user_id]["pending_new_visitor"] = text
                 else:
                     await update.message.reply_text(
-                        "Посетитель не найден. Введите ФИО нового посетителя (Фамилия Имя Отчество):",
+                        "Посетитель не найден. Давайте добавим его в базу? Введите ФИО нового посетителя (Фамилия Имя Отчество):",
                         reply_markup=InlineKeyboardMarkup(
                             [[InlineKeyboardButton("Назад к созданию заявки", callback_data="show_request_details")]])
                     )
@@ -395,7 +393,7 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     user_data[user_id]["pending_new_visitor"] = text
                 else:
                     await update.message.reply_text(
-                        "Посетитель не найден. Введите ФИО нового посетителя (Фамилия Имя Отчество):",
+                        "Посетитель не найден. Давайте добавим его в базу? Введите ФИО нового посетителя (Фамилия Имя Отчество):",
                         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Назад к созданию заявки", callback_data="show_request_details")]])
                     )
                     user_data[user_id]["state"] = "create_new_visitor"
@@ -430,7 +428,7 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         visitors_str = "\n".join("👤 " + v for v in visitor_list)
                         db_handler.update_pass_request_visitors(db_id, visitors_str)
                     keyboard = InlineKeyboardMarkup([
-                        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
                         [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")],
                         [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
                     ])
@@ -474,7 +472,7 @@ async def confirm_add_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE
             visitors_str = "\n".join("👤 " + v for v in visitor_list)
             db_handler.update_delayed_request_visitors(delayed_id, visitor_list)
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+            [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
             [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
         ])
         await query.edit_message_text(f"{visitor_label} добавлен в отложенную заявку.", reply_markup=keyboard)
@@ -494,7 +492,7 @@ async def confirm_add_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE
                 visitors_str = "\n".join("👤 " + v for v in visitor_list)
                 db_handler.update_pass_request_visitors(db_id, visitors_str)
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
                 [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")],
                 [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
             ])
@@ -547,7 +545,7 @@ async def confirm_create_new_visitor(update: Update, context: ContextTypes.DEFAU
                 if delayed_id:
                     db_handler.update_delayed_request_visitors(delayed_id, visitor_list)
                 keyboard = InlineKeyboardMarkup([
-                    [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                    [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
                     [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")]
                 ])
                 await query.edit_message_text(f"{visitor_label} добавлен в отложенную заявку.", reply_markup=keyboard)
@@ -562,7 +560,7 @@ async def confirm_create_new_visitor(update: Update, context: ContextTypes.DEFAU
                         visitors_str = "\n".join("👤 " + v for v in visitor_list)
                         db_handler.update_pass_request_visitors(db_id, visitors_str)
                     keyboard = InlineKeyboardMarkup([
-                        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+                        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
                         [InlineKeyboardButton("Сведения по заявке", callback_data="show_request_details")],
                         [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")]
                     ])
@@ -579,7 +577,7 @@ async def decline_create_new_visitor(update: Update, context: ContextTypes.DEFAU
     query = update.callback_query
     await query.answer()
     user_id = query.from_user.id
-    await query.edit_message_text("Введите ФИО нового посетителя (Фамилия Имя Отчество):")
+    await query.edit_message_text("Введите ФИО нового посетителя, мы добавим его в базу (Фамилия Имя Отчество):")
     user_data[user_id]["state"] = "create_new_visitor"
 
 async def submit_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -718,7 +716,7 @@ async def process_bulk_next_visitor(update: Update, context: ContextTypes.DEFAUL
         for s in suggestions:
             label = s.get("label", "Неизвестный").split(",")[0]
             buttons.append([InlineKeyboardButton(label, callback_data=f"bulk_select:{index}:{s.get('person_id')}")])
-    buttons.append([InlineKeyboardButton("Зарегистрировать нового", callback_data=f"bulk_register:{index}")])
+    buttons.append([InlineKeyboardButton("Зарегистрировать нового посетителя в базу", callback_data=f"bulk_register:{index}")])
     buttons.append([InlineKeyboardButton("Пропустить", callback_data=f"bulk_skip:{index}")])
     text_msg = f"Обработка посетителя:\n{visitor_name}"
     await context.bot.send_message(chat_id=user_id, text=text_msg, reply_markup=InlineKeyboardMarkup(buttons))
@@ -765,7 +763,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
             [InlineKeyboardButton("Изменить дату", callback_data="start_edit_request_date")],
             [InlineKeyboardButton("Изменить корпус", callback_data="start_edit_request_corp")],
             [InlineKeyboardButton("Изменить посетителей", callback_data="modify_visitors")],
-            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Добавить посетителей", callback_data="add_visitors_list")],
             [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
             [InlineKeyboardButton("Главное меню", callback_data="go_back")]
         ]
@@ -803,7 +801,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
             [InlineKeyboardButton("Изменить дату", callback_data="start_edit_request_date")],
             [InlineKeyboardButton("Изменить корпус", callback_data="start_edit_request_corp")],
             [InlineKeyboardButton("Изменить посетителей", callback_data="modify_visitors")],
-            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Добавить посетителей", callback_data="add_visitors_list")],
             [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
             [InlineKeyboardButton("Главное меню", callback_data="go_back")]
         ]
@@ -831,7 +829,7 @@ async def show_request_details(update: Update, context: ContextTypes.DEFAULT_TYP
             [InlineKeyboardButton("Изменить дату", callback_data="start_edit_request_date")],
             [InlineKeyboardButton("Изменить корпус", callback_data="start_edit_request_corp")],
             [InlineKeyboardButton("Изменить посетителей", callback_data="modify_visitors")],
-            [InlineKeyboardButton("Добавить список посетителей", callback_data="add_visitors_list")],
+            [InlineKeyboardButton("Добавить посетителей", callback_data="add_visitors_list")],
             [InlineKeyboardButton("Отправить на согласование", callback_data="submit_request")],
             [InlineKeyboardButton("Удалить заявку", callback_data="delete_request")],
             [InlineKeyboardButton("Главное меню", callback_data="go_back")]
@@ -847,7 +845,7 @@ async def modify_visitors(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitor_autocomplete")],
+        [InlineKeyboardButton("Добавить посетителя", callback_data="add_visitors_list")],
         [InlineKeyboardButton("Удалить посетителя", callback_data="delete_visitor_menu")],
         [InlineKeyboardButton("Назад", callback_data="show_request_details")]
     ])
@@ -1262,7 +1260,18 @@ async def delete_visitor(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     [InlineKeyboardButton("Главное меню", callback_data="go_back")]
                 ])
             )
-
+        if mapping:
+            await delete_visitor_menu(update, context)
+        else:
+            await query.edit_message_text(
+                "Все посетители удалены.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("Сведения по заявке",
+                                          callback_data="show_request_details")],
+                    [InlineKeyboardButton("Главное меню",
+                                          callback_data="go_back")]
+                ])
+            )
 
 async def delete_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -1309,6 +1318,7 @@ async def delete_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
         )
 
+# === ЗАМЕНИТЕ ВЕСЬ bulk_select ===
 async def bulk_select(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -1316,42 +1326,55 @@ async def bulk_select(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(parts) < 3:
         await query.edit_message_text("Неверные данные.")
         return
+
     index = int(parts[1])
     visitor_id = parts[2]
     user_id = query.from_user.id
     visitor_name = user_data[user_id]["bulk_list"][index]
 
-    visit_date_str = user_data[user_id].get("visit_date")
-    admit_start = datetime.strptime(visit_date_str, "%Y-%m-%d").date()
-    days_left = (admit_start - date.today()).days
-
     suggestions = eu_handler.search_visitors_by_api(visitor_name)
-    visitor_label = next((s.get("label", visitor_name).split(",")[0] for s in suggestions if s.get("person_id") == visitor_id), visitor_name)
+    visitor_label = next(
+        (s.get("label", visitor_name).split(",")[0] for s in suggestions
+         if s.get("person_id") == visitor_id),
+        visitor_name
+    )
 
-    if days_left > 7:
+    visit_date = datetime.strptime(user_data[user_id]["visit_date"], "%Y-%m-%d").date()
+    days_left = (visit_date - date.today()).days
+
+    # --- добавляем в заявку / mapping / БД -----------------------------------
+    if days_left > 7:          # отложенная
         user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
-        visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
+        visitor_list = list(user_data[user_id]["visitor_mapping"].keys())
         user_data[user_id]["visitors"] = visitor_list
-        delayed_id = user_data[user_id].get("delayed_request_id")
-        if delayed_id:
-            db_handler.update_delayed_request_visitors(delayed_id, visitor_list)
-        user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
+        if delayed := user_data[user_id].get("delayed_request_id"):
+            db_handler.update_delayed_request_visitors(delayed, visitor_list)
         await query.edit_message_text(f"Добавлен (отложенная): {visitor_label}")
-    else:
+        user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
+    else:                       # обычная
         request_uuid = user_data[user_id].get("request_uuid")
         if not request_uuid:
             await query.edit_message_text("Не найден uuid заявки.")
             return
-        add_ok = eu_handler.add_visitor_by_id(request_uuid, visitor_id)
-        if add_ok:
-            user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
+        if eu_handler.add_visitor_by_id(request_uuid, visitor_id):
+            # критично!  — пишем в mapping, чтобы меню удаления работало
+            user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
+            visitor_list = list(user_data[user_id]["visitor_mapping"].keys())
+            user_data[user_id]["visitors"] = visitor_list
+            if db_id := user_data[user_id].get("db_request_id"):
+                db_handler.update_pass_request_visitors(
+                    db_id, "\n".join("👤 " + v for v in visitor_list)
+                )
             await query.edit_message_text(f"Добавлен: {visitor_label}")
+            user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
         else:
             await query.edit_message_text("Ошибка добавления посетителя.")
 
+    # --- переходим к следующему в списке -------------------------------------
     user_data[user_id]["bulk_index"] = index + 1
     await process_bulk_next_visitor(update, context, user_id)
 
+# === ЗАМЕНИТЕ ВЕСЬ bulk_register ===
 async def bulk_register(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -1359,51 +1382,68 @@ async def bulk_register(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(parts) < 2:
         await query.edit_message_text("Неверные данные.")
         return
+
     index = int(parts[1])
     user_id = query.from_user.id
     visitor_name = user_data[user_id]["bulk_list"][index]
-    parts_name = visitor_name.split()
-    if len(parts_name) < 2:
+    fio = visitor_name.split()
+
+    if len(fio) < 2:
         await query.edit_message_text("Неверный формат ФИО.")
         user_data[user_id]["bulk_index"] = index + 1
         await process_bulk_next_visitor(update, context, user_id)
         return
-    lastname, firstname = parts_name[0], parts_name[1]
-    middlename = parts_name[2] if len(parts_name) > 2 else ""
-    ok = eu_handler.create_visitor(lastname, firstname, middlename)
-    if ok:
-        import time
-        time.sleep(1)
-        suggestions = eu_handler.search_visitors_by_api(visitor_name)
-        if suggestions:
-            visitor = next((s for s in suggestions if s.get("label", "").split(",")[0].strip().lower() == visitor_name.lower()), suggestions[0])
-            visitor_id = visitor.get("person_id")
-            visit_date_str = user_data[user_id].get("visit_date")
-            admit_start = datetime.strptime(visit_date_str, "%Y-%m-%d").date()
-            days_left = (admit_start - date.today()).days
 
-            visitor_label = visitor.get("label", visitor_name).split(",")[0]
+    lastname, firstname = fio[0], fio[1]
+    middlename = fio[2] if len(fio) > 2 else ""
 
-            if days_left > 7:
-                user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
-                visitor_list = list(user_data[user_id].get("visitor_mapping", {}).keys())
-                user_data[user_id]["visitors"] = visitor_list
-                delayed_id = user_data[user_id].get("delayed_request_id")
-                if delayed_id:
-                    db_handler.update_delayed_request_visitors(delayed_id, visitor_list)
-                user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
-                await query.edit_message_text(f"Зарегистрирован и добавлен (отложенная): {visitor_label}")
-            else:
-                add_ok = eu_handler.add_visitor_by_id(user_data[user_id]["request_uuid"], visitor_id)
-                if add_ok:
-                    user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
-                    await query.edit_message_text(f"Зарегистрирован и добавлен: {visitor_label}")
-                else:
-                    await query.edit_message_text("Ошибка добавления зарегистрированного посетителя.")
-        else:
-            await query.edit_message_text("Не удалось найти нового посетителя в базе после регистрации.")
-    else:
+    if not eu_handler.create_visitor(lastname, firstname, middlename):
         await query.edit_message_text("Ошибка регистрации нового посетителя.")
+        return
+
+    # подождём секунду, чтобы вновь созданный человек появился в поиске
+    await asyncio.sleep(1)
+    suggestions = eu_handler.search_visitors_by_api(visitor_name)
+    if not suggestions:
+        await query.edit_message_text("Не удалось найти нового посетителя в базе.")
+        return
+
+    visitor = next(
+        (s for s in suggestions if s.get("label", "").split(",")[0].strip().lower() == visitor_name.lower()),
+        suggestions[0]
+    )
+    visitor_id = visitor.get("person_id")
+    visitor_label = visitor.get("label", visitor_name).split(",")[0]
+
+    visit_date = datetime.strptime(user_data[user_id]["visit_date"], "%Y-%m-%d").date()
+    days_left = (visit_date - date.today()).days
+
+    if days_left > 7:          # отложенная
+        user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
+        visitor_list = list(user_data[user_id]["visitor_mapping"].keys())
+        user_data[user_id]["visitors"] = visitor_list
+        if delayed := user_data[user_id].get("delayed_request_id"):
+            db_handler.update_delayed_request_visitors(delayed, visitor_list)
+        await query.edit_message_text(f"Зарегистрирован и добавлен (отложенная): {visitor_label}")
+        user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
+    else:                      # обычная
+        request_uuid = user_data[user_id].get("request_uuid")
+        if not request_uuid:
+            await query.edit_message_text("Не найден uuid заявки.")
+            return
+        if eu_handler.add_visitor_by_id(request_uuid, visitor_id):
+            user_data[user_id].setdefault("visitor_mapping", {})[visitor_label] = visitor_id
+            visitor_list = list(user_data[user_id]["visitor_mapping"].keys())
+            user_data[user_id]["visitors"] = visitor_list
+            if db_id := user_data[user_id].get("db_request_id"):
+                db_handler.update_pass_request_visitors(
+                    db_id, "\n".join("👤 " + v for v in visitor_list)
+                )
+            await query.edit_message_text(f"Зарегистрирован и добавлен: {visitor_label}")
+            user_data[user_id].setdefault("bulk_added", []).append(visitor_label)
+        else:
+            await query.edit_message_text("Ошибка добавления зарегистрированного посетителя.")
+
     user_data[user_id]["bulk_index"] = index + 1
     await process_bulk_next_visitor(update, context, user_id)
 
@@ -1416,7 +1456,7 @@ async def bulk_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     index = int(parts[1])
     user_id = query.from_user.id
-    await query.edit_message_text(f"Пропущен: {user_data[user_id]['bulk_list'][index]}")
+    await query.edit_message_text(f"Посетитель пропущен: {user_data[user_id]['bulk_list'][index]}")
     user_data[user_id]["bulk_index"] = index + 1
     await process_bulk_next_visitor(update, context, user_id)
 
