@@ -199,7 +199,10 @@ async def finish_corps(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     user_id = query.from_user.id
     data = user_data[user_id]
-
+    if not user_data.get(user_id, {}).get("corps"):
+        # показываем alert и остаёмся в меню выбора корпусов
+        await query.answer("Сначала выберите хотя бы один корпус.", show_alert=True)
+        return
     visit_date_str = data.get("visit_date")
     if not visit_date_str:
         await query.edit_message_text("Дата не указана.")
@@ -1072,6 +1075,9 @@ async def edit_corps_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     user_id = query.from_user.id
     new_corps = user_data[user_id].get("edit_corps", [])
+    if not new_corps:
+        await query.answer("Сначала выберите хотя бы один корпус.", show_alert=True)
+        return
     new_date = user_data[user_id].get("edit_date")
     if (datetime.strptime(new_date, "%Y-%m-%d").date() - date.today()).days > 7:
         delayed_id = user_data[user_id].get("delayed_request_id")
