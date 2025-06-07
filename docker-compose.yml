@@ -3,13 +3,14 @@ version: "2.2"
 services:
   bot:
     build:
-      context: .
-      dockerfile: ./src/Dockerfile
+      context: ./src
+      #dockerfile: ./src/Dockerfile
     env_file:
       - ./env
     depends_on:
       - db
     volumes:
+      - ./logs:/app/logs
       - .:/app
     restart: always
     container_name: telegram_bot
@@ -20,8 +21,8 @@ services:
       POSTGRES_USER: botuser
       POSTGRES_PASSWORD: botpassword
       POSTGRES_DB: botdb
-    ports:
-      - "5432:5432"
+#    ports:
+#      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     container_name: postgres_db

@@ -4,8 +4,11 @@ RUN apt-get update && apt-get install -y build-essential libpq-dev
 
 WORKDIR /app
 
+COPY entrypoint.sh /entrypoint.sh
+COPY requirements.txt /tmp/
+RUN pip3 install --no-cache-dir -r /tmp/requirements.txt
 COPY . /app
+RUN chmod +x /entrypoint.sh
 
-RUN pip3 install --no-cache-dir -r src/requirements.txt
-
-CMD ["python3", "-u", "src/bot.py"]
+#CMD ["python3", "-u", "src/bot.py"]
+ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]

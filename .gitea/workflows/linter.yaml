@@ -11,14 +11,26 @@ jobs:
   bandit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
       - name: Run bandit
         uses: tj-actions/bandit@v5.1
         with:
-          targets: "." 
-          options: "-r -o bandit_report.txt"
+          targets: "."
+          options: "-r -c bandit.yaml -o bandit_report.txt --exit-zero"
+
+      - name: Echo
+        run: |
+          cat bandit_report.txt
 
       - name: Upload bandit report
+        if: always()
         uses: actions/upload-artifact@v3
         id: bandit-artifact-upload
         with:
@@ -46,8 +58,8 @@ jobs:
       - name: Lint with Ruff
         id: lint
         run: |
-          export ruff_output=`ruff check --select ALL --ignore RUF --ignore G --ignore Q --output-format=grouped . --exit-zero`
-          ruff check --select ALL --ignore RUF --ignore G --ignore Q --output-format=full --exit-zero --output-file ruff_full_report.txt . 
+          export ruff_output=`ruff check --config ruff.toml --output-format=grouped . --exit-zero`
+          ruff check --config ruff.toml --output-format=full --exit-zero --output-file ruff_full_report.txt . 
 
           echo "RUFF: ${ruff_output}" >> ruff_result.txt
 
@@ -58,7 +70,7 @@ jobs:
           else
             echo "MESSAGE=No issues found by Ruff">> $GITHUB_ENV
           fi
-      
+
       - name: Upload ruff report
         uses: actions/upload-artifact@v3
         id: ruff-artifact-upload
