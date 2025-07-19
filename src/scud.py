@@ -418,6 +418,12 @@ class EUHandler:
         details["visitors"] = visitors
         return details
 
+    def get_request_ok_status(self, request_uuid: str) -> str:
+        url = f"https://eu.bmstu.ru/skud/requests/uuid/{request_uuid}/ok"
+        response = self.session.get(url)
+        response.raise_for_status()
+        return response.text
+
 
 if __name__ == "__main__":
     eu_handler = EUHandler()
@@ -442,3 +448,4 @@ if __name__ == "__main__":
             logging.warning("Не удалось создать заявку.")
     else:
         logging.warning("Не авторизовались. Проверьте логин/пароль.")
+        
