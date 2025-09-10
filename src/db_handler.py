@@ -144,6 +144,16 @@ def delete_delayed_request(id: int):
     conn.close()
     logger.info(f"Удалена отложенная заявка: id={id}")
 
+def mark_delayed_request_as_processed(id: int):
+    """Отмечает отложенную заявку как обработанную"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE delayed_requests SET status = 'processed' WHERE id = %s;", (id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    logger.info(f"Отложенная заявка отмечена как обработанная: id={id}")
+
 
 # Обновление посетителей в отложенной заявке по id
 def update_delayed_request_visitors(request_id: int, visitors: list[str]):
@@ -225,7 +235,7 @@ def get_delayed_requests_from_db():
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute(
-        "SELECT id, telegram_id, visit_date, request_data, status, created_at FROM delayed_requests ORDER BY created_at DESC;"
+        "SELECT id, telegram_id, visit_date, request_data, status, created_at FROM delayed_requests WHERE status = 'pending' ORDER BY created_at DESC;"
     )
     rows = cur.fetchall()
     cur.close()
@@ -235,7 +245,7 @@ def get_delayed_requests_from_db():
         delayed_requests.append({
             'id': r[0],
             'telegram_id': r[1],
-            'visit_date': r[2].strftime('%d.%m.%Y'),
+            'visit_date': r[2].strftime('%Y-%m-%d'),  # Используем стандартный формат
             'request_data': r[3],
             'status': r[4],
             'created_at': r[5].strftime('%d.%m.%Y %H:%M')
@@ -314,3 +324,35 @@ def update_delayed_request_corps(request_id: int, corps: list[str]):
     cur.close()
     conn.close()
     logger.info(f"Обновлены корпуса в отложенной заявке: request_id={request_id}, corps={corps}")
+
+
+def get_all_requests_with_creators():
+    """Получает все заявки с информацией о создателях для админки"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT p.id, p.request_number, p.visit_date, p.corp, p.visitors, p.status, p.purpose, "
+        "p.created_at, p.created_by, u.telegram_id "
+        "FROM passes p "
+        "LEFT JOIN users u ON p.created_by = u.telegram_id "
+        "ORDER BY p.created_at DESC;"
+    )
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    
+    requests = []
+    for r in rows:
+        requests.append({
+            'db_id': r[0],
+            'number': r[1],
+            'date': r[2].strftime('%d.%m.%Y') if r[2] else 'не указана',
+            'corp': r[3],
+            'visitors': r[4],
+            'status': r[5],
+            'purpose': r[6],
+            'created_at': r[7].strftime('%d.%m.%Y %H:%M') if r[7] else 'не указано',
+            'created_by': r[8],
+            'telegram_id': r[9]
+        })
+    return requests

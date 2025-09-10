@@ -41,3 +41,4 @@ class ApplicationInfoDTO:
     sent_for_approval: str
     processed_by: str
     note: str
+    uuid: str = ""  # UUID заявки для операций

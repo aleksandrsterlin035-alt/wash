@@ -129,6 +129,12 @@ ENV/
 env.bak/
 venv.bak/
 
+# Sensitive files
+env
+*.env
+config.local.py
+secrets.json
+
 # Spyder project settings
 .spyderproject
 .spyproject

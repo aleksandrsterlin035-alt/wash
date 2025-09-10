@@ -1,7 +1,0 @@
-BOT_TOKEN=7873511083:AAEXPtKy9yB9slBYUHFG7ZtFJTvaF-hzKmk
-EU_USERNAME=leonov_om
-EU_PASSWORD=Lombay24
-POSTGRES_USER=botuser
-POSTGRES_PASSWORD=botpassword
-POSTGRES_DB=botdb
-DATABASE_URL=postgresql://botuser:botpassword@db:5432/botdb

@@ -41,14 +41,12 @@ def create_tables():
     try:
         conn = psycopg2.connect(DATABASE_URL)
         cur = conn.cursor()
-        cur.execute("DROP TABLE IF EXISTS delayed_requests CASCADE;")
-        cur.execute("DROP TABLE IF EXISTS passes CASCADE;")
-        cur.execute("DROP TABLE IF EXISTS users CASCADE;")
+        # Создаем таблицы только если они не существуют (без DROP)
         cur.execute(CREATE_USERS_TABLE)
         cur.execute(CREATE_PASSES_TABLE)
         cur.execute(CREATE_DELAYED_REQUESTS_TABLE)
         conn.commit()
-        print("Таблицы успешно пересозданы.")
+        print("Таблицы успешно созданы/проверены.")
         cur.close()
         conn.close()
     except Exception as e:
